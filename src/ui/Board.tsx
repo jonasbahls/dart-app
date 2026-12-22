@@ -19,15 +19,18 @@ function toReal(r: number, from: BoardDims): number {
   return r;
 }
 
+export interface Mark { x: number; y: number; text: string }
 interface Props {
-  target?: Field | null;
+  target?: Field | Field[] | null;
+  /** Trefferpunkte in mm. Damit wird die Scheibe maßstabsgetreu gezeichnet. */
+  marks?: Mark[];
   selected?: Field | null;
   onPick?: (d: Dart) => void;
 }
 
-export function Board({ target, selected, onPick }: Props) {
+export function Board({ target, selected, onPick, marks }: Props) {
   // Zum Tippen und Zielen verbreiterte Ringe, sonst sind Doppel und Triple zu schmal.
-  const d = TOUCH;
+  const d = marks ? STEEL : TOUCH;
   const pick = (e: MouseEvent) => {
     if (!onPick) return;
     const svg = e.currentTarget as SVGSVGElement;
@@ -40,7 +43,7 @@ export function Board({ target, selected, onPick }: Props) {
     onPick({ ...f, x: +(p.x * k).toFixed(1), y: +(p.y * k).toFixed(1), source: 'tap' });
   };
   const cls = (f: Field, base: string) => {
-    const hit = (g?: Field | null) => !!g && sameField(f, g);
+    const hit = (g?: Field | Field[] | null) => (Array.isArray(g) ? g : g ? [g] : []).some((x) => sameField(f, x));
     return `${base}${hit(target) ? ' target' : ''}${hit(selected) ? ' selected' : ''}`;
   };
   const areas = SECTORS.flatMap((s, i) => {
@@ -63,6 +66,11 @@ export function Board({ target, selected, onPick }: Props) {
       {SECTORS.map((s, i) => {
         const [x, y] = polar(i * 18, 184).split(' ');
         return <text key={s} x={x} y={y} class="num">{s}</text>;
+      })}
+      {marks?.map((m, i) => {
+        // Weit verfehlte Pfeile am Rand zeigen.
+        const k = Math.min(1, 190 / (Math.hypot(m.x, m.y) || 1));
+        return <g key={i} class="mark" transform={`translate(${m.x * k} ${m.y * k})`}><circle r="8" /><text>{m.text}</text></g>;
       })}
     </svg>
   );

@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'preact/hooks';
-import { Field, label, longLabel, MISS } from '../core/board';
+import { Field, label, longLabel } from '../core/board';
+import { botDart } from '../core/bot';
 import { bestCheckout, maxFinish } from '../core/checkout';
-import { addDart, Dart, editDart, Game, replay, undo, VisitInfo } from '../core/game';
+import { addDart, editDart, Game, replay, undoToHuman, VisitInfo } from '../core/game';
 import { keepAwake } from '../services/wakelock';
 import type { Settings } from '../services/storage';
 import { Board } from './Board';
 import { Dialog } from './Dialog';
-import { Keypad } from './Keypad';
+import { EditDialog, InputPanel } from './Input';
 
 interface Props {
   game: Game; settings: Settings;
@@ -16,11 +17,10 @@ interface Props {
 }
 interface Edit { visit: number; dart: number }
 
-const num = (n: number) => n.toFixed(1).replace('.', ',');
+export const num = (n: number) => n.toFixed(1).replace('.', ',');
 
 export function GameScreen({ game, settings, onGame, onSettings, onHome, onRematch }: Props) {
   const [edit, setEdit] = useState<Edit | null>(null);
-  const [choice, setChoice] = useState<Dart | null>(null);
   const [history, setHistory] = useState(false);
   useEffect(keepAwake, []);
 
@@ -33,13 +33,33 @@ export function GameScreen({ game, settings, onGame, onSettings, onHome, onRemat
   const rest = s.rest[shown];
   const way = over ? null : bestCheckout(rest, s.dartsLeft, config.out, settings.favourite || undefined);
   const target: Field | null = way ? way[0] : null;
+  // Rückgängig nur, wenn ein Mensch schon etwas eingegeben hat.
+  const canUndo = game.undo.length > 0 && s.visits.some((v) => players[v.player].level === undefined);
 
-  const openEdit = (visit: number, dart: number) => {
-    setChoice(game.visits[visit][dart] ?? null);
-    setEdit({ visit, dart });
-  };
-  const preview = edit && choice ? editDart(game, edit.visit, edit.dart, choice) : null;
-  const apply = () => { if (preview) onGame(preview.game, 'fix'); setEdit(null); };
+  // Computer: wirft nach kurzer Pause, aber nicht, während korrigiert wird.
+  const isBot = (i: number) => players[i].level !== undefined;
+  const botTurn = !over && isBot(s.current);
+  const paused = edit !== null || history;
+  useEffect(() => {
+    if (!botTurn || paused) return;
+    const wait = s.dartsThrown === 0 ? settings.botPause + 1.2 : settings.botPause;
+    const t = setTimeout(() => {
+      onGame(addDart(game, botDart(players[s.current].level!, s.rest[s.current], s.dartsLeft, config.out)), 'dart');
+    }, wait * 1000);
+    return () => clearTimeout(t);
+  }, [game, botTurn, paused, settings.botPause]);
+
+  // Nach der Aufnahme des Computers bleiben seine Pfeile kurz auf der Scheibe stehen.
+  const botDone = !over && !botTurn && !!last && isBot(last.player) && !open;
+  const [seen, setSeen] = useState(botDone ? game.visits.length : 0);
+  const showBot = botTurn || (botDone && seen !== game.visits.length);
+  useEffect(() => {
+    if (!botDone || !showBot) return;
+    const t = setTimeout(() => setSeen(game.visits.length), 3500);
+    return () => clearTimeout(t);
+  }, [botDone, showBot, game]);
+  const marks = showBot && last && isBot(last.player)
+    ? game.visits[last.index].flatMap((d, i) => (d?.x !== undefined && d.y !== undefined ? [{ x: d.x, y: d.y, text: `${i + 1}` }] : [])) : [];
 
   const slots = (v: VisitInfo | undefined, count = 3) => Array.from({ length: count }, (_, i) => {
     const d = v && game.visits[v.index][i];
@@ -48,7 +68,7 @@ export function GameScreen({ game, settings, onGame, onSettings, onHome, onRemat
     return (
       <button class={`slot${unused ? ' unused' : ''}`} key={i} disabled={unused && !d}
         aria-label={`Pfeil ${i + 1}: ${d ? longLabel(d) : 'nicht erfasst'}, ändern`}
-        onClick={() => openEdit(v.index, i)}>{d ? label(d) : '–'}</button>
+        onClick={() => setEdit({ visit: v.index, dart: i })}>{d ? label(d) : '–'}</button>
     );
   });
 
@@ -127,20 +147,19 @@ export function GameScreen({ game, settings, onGame, onSettings, onHome, onRemat
               <button onClick={onHome}>Zum Menü</button>
             </div>
           </div>
-        ) : settings.input === 'keys'
-          ? <Keypad onDart={(d) => onGame(addDart(game, d), 'dart')} />
-          : <div class="board-input">
-              <Board target={target} onPick={(d) => onGame(addDart(game, d), 'dart')} />
-              <button class="miss" onClick={() => onGame(addDart(game, { ...MISS, source: 'tap' }), 'dart')}>Fehlwurf</button>
-            </div>}
-        <div class="row tools">
-          <button onClick={() => onGame(undo(game), 'fix')} disabled={!game.undo.length}>Rückgängig</button>
-          {!over && <button onClick={() => onSettings({ ...settings, input: settings.input === 'keys' ? 'board' : 'keys' })}>
-            {settings.input === 'keys' ? 'Scheibe zeigen' : 'Tasten zeigen'}</button>}
-        </div>
+        ) : showBot ? (
+          <div class="bot">
+            <Board marks={marks} />
+            <button onClick={() => setSeen(game.visits.length)} disabled={botTurn}>{botTurn ? `${players[s.current].name} wirft` : 'Weiter'}</button>
+          </div>
+        ) : null}
+        {(over || showBot)
+          ? <div class="row tools"><button onClick={() => onGame(undoToHuman(game), 'fix')} disabled={!canUndo}>Rückgängig</button></div>
+          : <InputPanel target={target} settings={settings} onSettings={onSettings} canUndo={canUndo}
+              onDart={(d) => onGame(addDart(game, d), 'dart')} onUndo={() => onGame(undoToHuman(game), 'fix')} />}
       </section>
 
-      {!over && target && settings.input === 'keys' && <aside class="aim"><Board target={target} /></aside>}
+      {!over && !showBot && target && settings.input === 'keys' && <aside class="aim"><Board target={target} /></aside>}
 
       {history && (
         <Dialog title="Verlauf" onClose={() => setHistory(false)}>
@@ -166,20 +185,13 @@ export function GameScreen({ game, settings, onGame, onSettings, onHome, onRemat
       )}
 
       {edit && (
-        <Dialog title={`Pfeil ${edit.dart + 1} ändern`} onClose={() => setEdit(null)}>
-          <div class="edit">
-            <Board selected={choice} onPick={setChoice} />
-            <div class="edit-side">
-              <p class="picked">{choice ? longLabel(choice) : 'Feld antippen'}</p>
-              {preview && preview.dropped > 0 && (
-                <p class="warn">Dadurch endet das Leg an anderer Stelle. {preview.dropped === 1
-                  ? 'Die spätere Aufnahme wird' : `${preview.dropped} spätere Aufnahmen werden`} gelöscht. Rückgängig ist möglich.</p>
-              )}
-              <button onClick={() => setChoice({ ...MISS, source: 'tap' })}>Fehlwurf</button>
-              <button class="primary" disabled={!choice} onClick={apply}>Übernehmen</button>
-            </div>
-          </div>
-        </Dialog>
+        <EditDialog index={edit.dart} initial={game.visits[edit.visit][edit.dart] ?? null} onClose={() => setEdit(null)}
+          warning={(d) => {
+            const n = editDart(game, edit.visit, edit.dart, d).dropped;
+            return n ? `Dadurch endet das Leg an anderer Stelle. ${n === 1
+              ? 'Die spätere Aufnahme wird' : `${n} spätere Aufnahmen werden`} gelöscht. Rückgängig ist möglich.` : null;
+          }}
+          onApply={(d) => { onGame(editDart(game, edit.visit, edit.dart, d).game, 'fix'); setEdit(null); }} />
       )}
     </main>
   );

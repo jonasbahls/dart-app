@@ -1,11 +1,13 @@
 import type { Game } from '../core/game';
 import { replay } from '../core/game';
+import { KINDS, replayTraining, Training } from '../core/training';
 
-interface Props { game: Game | null; go: (s: 'setup' | 'game' | 'settings') => void }
+interface Props { game: Game | null; training: Training | null; go: (s: 'setup' | 'game' | 'settings' | 'training' | 'trainingSetup') => void }
 
-export function Home({ game, go }: Props) {
+export function Home({ game, training, go }: Props) {
   const state = game && replay(game);
   const running = game && state && state.winner === null;
+  const practising = training && training.visits.length > 0 && !replayTraining(training).done;
   return (
     <main class="home">
       <h1>Dart</h1>
@@ -17,6 +19,10 @@ export function Home({ game, go }: Props) {
           </button>
         )}
         <button class={running ? 'big' : 'primary big'} onClick={() => go('setup')}>Neues Spiel</button>
+        {practising && (
+          <button class="big" onClick={() => go('training')}>Training fortsetzen<small>{KINDS[training.kind]}</small></button>
+        )}
+        <button class="big" onClick={() => go('trainingSetup')}>Training</button>
         <button class="big" onClick={() => go('settings')}>Einstellungen</button>
       </nav>
     </main>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Mult } from '../src/core/board';
-import { addDart, Config, Dart, editDart, Game, newGame, replay, undo } from '../src/core/game';
+import { addDart, Config, Dart, editDart, Game, newGame as create, replay, undo } from '../src/core/game';
 import { announcement } from '../src/core/announce';
 
 const d = (s: string): Dart => {
@@ -10,6 +10,7 @@ const d = (s: string): Dart => {
   return { sector: Number(s.replace(/\D/g, '')), mult };
 };
 const play = (g: Game, s: string) => s.split(' ').reduce((x, t) => addDart(x, d(t)), g);
+const newGame = (c: Config, names: string[]) => create(c, names.map((name) => ({ name })));
 const cfg = (o: Partial<Config> = {}): Config => ({ start: 501, out: 'double', legsToWin: 1, setsToWin: 1, ...o });
 const NINE = 'T20 T20 T20 T20 T20 T20 T20 T19 D12';
 

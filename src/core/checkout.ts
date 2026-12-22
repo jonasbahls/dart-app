@@ -24,22 +24,27 @@ function doubleCost(f: Field, favourite?: number): number {
   return good[f.sector] ?? 2.6;
 }
 
-const cache = new Map<string, Field[] | null>();
+interface Way { path: Field[]; cost: number }
+const cache = new Map<string, Way | null>();
 
 /**
  * Bester Weg, um `rest` mit höchstens `darts` Pfeilen auszumachen, oder null.
  * Es werden alle Kombinationen verglichen, nicht nur eine feste Tabelle.
  */
 export function bestCheckout(rest: number, darts: number, out: OutRule, favourite?: number): Field[] | null {
+  return search(rest, darts, out, favourite)?.path ?? null;
+}
+
+function search(rest: number, darts: number, out: OutRule, favourite?: number): Way | null {
   if (rest < 1 || darts < 1 || rest > maxFinish(out)) return null;
   const key = `${rest}|${darts}|${out}|${favourite ?? ''}`;
   const hit = cache.get(key);
   if (hit !== undefined) return hit;
 
-  let best: Field[] | null = null;
+  let best: Way | null = null;
   let bestCost = Infinity;
   const consider = (path: Field[], cost: number) => {
-    if (cost < bestCost - 1e-9) { best = path; bestCost = cost; }
+    if (cost < bestCost - 1e-9) { best = { path, cost }; bestCost = cost; }
   };
 
   for (const f of ALL_FIELDS) {
@@ -51,13 +56,13 @@ export function bestCheckout(rest: number, darts: number, out: OutRule, favourit
     for (const f of ALL_FIELDS) {
       const left = rest - points(f);
       if (left < (out === 'double' ? 2 : 1)) continue;
-      const tail = bestCheckout(left, darts - 1, out, favourite);
+      const tail = search(left, darts - 1, out, favourite);
       if (!tail) continue;
-      const cost = setupCost(f) + tail.reduce(
-        (sum, t, i) => sum + (i === tail.length - 1 && out === 'double' ? doubleCost(t, favourite) : setupCost(t)), 0);
+      const next = tail.path;
+      const cost = setupCost(f) + tail.cost;
       // Bei gleichem Aufwand zuerst das höhere Feld.
-      const orderPenalty = tail.length > 1 && points(tail[0]) > points(f) ? 0.01 : 0;
-      consider([f, ...tail], cost + orderPenalty);
+      const orderPenalty = next.length > 1 && points(next[0]) > points(f) ? 0.01 : 0;
+      consider([f, ...next], cost + orderPenalty);
     }
   }
   cache.set(key, best);
@@ -66,3 +71,18 @@ export function bestCheckout(rest: number, darts: number, out: OutRule, favourit
 
 export const canFinish = (rest: number, darts: number, out: OutRule): boolean =>
   bestCheckout(rest, darts, out) !== null;
+
+/** Ziel, wenn mit den übrigen Pfeilen kein Finish geht: hoch punkten oder einen guten Rest stellen. */
+export function bestSetup(rest: number, out: OutRule, favourite?: number): Field {
+  let best: Field = { sector: 20, mult: 3 };
+  if (rest - 60 > maxFinish(out)) return best;
+  let bestCost = Infinity;
+  for (const f of ALL_FIELDS) {
+    if (f.mult === 2) continue;
+    const next = search(rest - points(f), 3, out, favourite);
+    if (!next) continue;
+    const cost = setupCost(f) + next.cost;
+    if (cost < bestCost) { best = f; bestCost = cost; }
+  }
+  return best;
+}

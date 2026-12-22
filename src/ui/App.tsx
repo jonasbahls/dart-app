@@ -1,16 +1,19 @@
 import { useEffect, useState } from 'preact/hooks';
 import { announcement } from '../core/announce';
 import { Game, newGame, replay } from '../core/game';
+import { newTraining, replayTraining, Training, trainingAnnouncement, TrainingOptions } from '../core/training';
 import * as store from '../services/storage';
 import { speak, stopSpeech, unlockSpeech } from '../services/speech';
 import { GameScreen } from './GameScreen';
 import { Home } from './Home';
 import { SettingsScreen } from './SettingsScreen';
 import { SetupScreen } from './Setup';
+import { TrainingScreen, TrainingSetup } from './Training';
 
 export function App() {
-  const [screen, setScreen] = useState<'home' | 'setup' | 'game' | 'settings'>('home');
+  const [screen, setScreen] = useState<'home' | 'setup' | 'game' | 'settings' | 'training' | 'trainingSetup'>('home');
   const [game, setGame] = useState<Game | null>(store.loadGame);
+  const [training, setTraining] = useState<Training | null>(store.loadTraining);
   const [settings, setSettings] = useState(store.loadSettings);
   const [unsaved, setUnsaved] = useState(false);
 
@@ -27,15 +30,29 @@ export function App() {
     keep(g);
     if (after) store.archiveGame(g).catch(() => setUnsaved(true));
     else if (before) store.unarchiveGame(g.id).catch(() => setUnsaved(true));
-    stopSpeech();
+    // Würfe des Computers sollen die laufende Ansage nicht abschneiden.
+    if (g.visits.at(-1)?.at(-1)?.source !== 'bot') stopSpeech();
     const text = cause === 'dart' ? announcement(g, state) : null;
     if (text) speak(text, settings);
   };
 
   const start = (s: store.Setup) => {
     store.saveSetup(s);
-    keep(newGame(s.config, s.names));
+    keep(newGame(s.config, s.players));
     setScreen('game');
+  };
+  const updateTraining = (t: Training, cause: 'dart' | 'fix') => {
+    setTraining(t);
+    setUnsaved(!store.saveTraining(t));
+    store.archiveTraining(t).catch(() => setUnsaved(true));
+    stopSpeech();
+    const text = cause === 'dart' ? trainingAnnouncement(t, replayTraining(t)) : null;
+    if (text) speak(text, settings);
+  };
+  const startTraining = (o: TrainingOptions) => {
+    const t = newTraining(o);
+    setTraining(t); setUnsaved(!store.saveTraining(t));
+    setScreen('training');
   };
   const changeSettings = (s: store.Settings) => {
     if (!s.speech) stopSpeech();
@@ -45,13 +62,16 @@ export function App() {
   return (
     <>
       {unsaved && <p class="alert" role="alert">Der Spielstand kann gerade nicht gespeichert werden. Prüfe den freien Speicher und ob du im privaten Modus surfst.</p>}
-      {screen === 'home' && <Home game={game} go={setScreen} />}
+      {screen === 'home' && <Home game={game} training={training} go={setScreen} />}
       {screen === 'setup' && <SetupScreen initial={store.loadSetup()} onStart={start} onBack={() => setScreen('home')}
         running={!!game && game.visits.length > 0 && replay(game).winner === null} />}
       {screen === 'settings' && <SettingsScreen settings={settings} onChange={changeSettings} onBack={() => setScreen('home')} />}
       {screen === 'game' && game && <GameScreen key={game.id} game={game} settings={settings} onGame={update} onSettings={changeSettings}
         onHome={() => setScreen('home')}
-        onRematch={() => start({ config: game.config, names: [...game.players.slice(1), game.players[0]].map((p) => p.name) })} />}
+        onRematch={() => start({ config: game.config, players: [...game.players.slice(1), game.players[0]].map(({ name, level }) => ({ name, level })) })} />}
+      {screen === 'trainingSetup' && <TrainingSetup onStart={startTraining} onBack={() => setScreen('home')} />}
+      {screen === 'training' && training && <TrainingScreen key={training.id} training={training} settings={settings}
+        onTraining={updateTraining} onSettings={changeSettings} onHome={() => setScreen('home')} onAgain={() => startTraining(training.options)} />}
     </>
   );
 }

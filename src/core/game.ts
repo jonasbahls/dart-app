@@ -12,7 +12,9 @@ export interface Dart extends Field {
   source?: 'keys' | 'tap' | 'camera' | 'bot';
 }
 
-export interface Player { id: string; name: string }
+/** level gesetzt = Computergegner */
+export interface Player { id: string; name: string; level?: number }
+export type NewPlayer = Omit<Player, 'id'>;
 
 export interface Config {
   start: 301 | 501 | 701;
@@ -66,12 +68,12 @@ export interface State {
   stats: PlayerStats[];
 }
 
-const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+export const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
-export function newGame(config: Config, names: string[]): Game {
+export function newGame(config: Config, players: NewPlayer[]): Game {
   return {
     id: newId(), createdAt: Date.now(), config,
-    players: names.map((name) => ({ id: newId(), name })),
+    players: players.map((p) => ({ ...p, id: newId() })),
     visits: [], undo: [],
   };
 }
@@ -179,7 +181,7 @@ export function replay(game: Game): State {
   };
 }
 
-const pushUndo = (game: Game, step: UndoStep): UndoStep[] => {
+export const pushUndo = (game: { undo: UndoStep[] }, step: UndoStep): UndoStep[] => {
   const all = [...game.undo, step];
   // Korrekturen speichern den ganzen Stand, deshalb nur die letzten 30 davon behalten.
   const edits = all.filter((u) => u !== 'dart').length;
@@ -197,7 +199,7 @@ export function addDart(game: Game, dart: Dart): Game {
   return { ...game, visits, undo: pushUndo(game, 'dart') };
 }
 
-export function undo(game: Game): Game {
+export function undo<T extends { visits: Visit[]; undo: UndoStep[] }>(game: T): T {
   const step = game.undo[game.undo.length - 1];
   if (!step) return game;
   const rest = game.undo.slice(0, -1);
@@ -208,11 +210,31 @@ export function undo(game: Game): Game {
   return { ...game, visits, undo: rest };
 }
 
+/** Nimmt auch die Würfe des Computers zurück, bis wieder ein Mensch dran ist. */
+export function undoToHuman(game: Game): Game {
+  let g = game;
+  while (g.undo.length) {
+    const step = g.undo[g.undo.length - 1];
+    g = undo(g);
+    if (step !== 'dart' || g.players[replay(g).current].level === undefined) break;
+  }
+  return g;
+}
+
 export interface EditResult {
   game: Game;
   /** So viele spätere Aufnahmen passen nicht mehr und entfallen. */
   dropped: number;
 }
+
+export const replaceDart = (visits: Visit[], visitIndex: number, dartIndex: number, dart: Dart): Visit[] =>
+  visits.map((v, i) => {
+    if (i !== visitIndex) return v;
+    const copy = [...v];
+    while (copy.length < dartIndex) copy.push(null);
+    copy[dartIndex] = dart;
+    return copy;
+  });
 
 /**
  * Ändert einen Pfeil. Verschiebt sich dadurch ein Leg-Ende, gehören die Aufnahmen
@@ -220,13 +242,7 @@ export interface EditResult {
  */
 export function editDart(game: Game, visitIndex: number, dartIndex: number, dart: Dart): EditResult {
   const old = replay(game);
-  let visits = game.visits.map((v, i) => {
-    if (i !== visitIndex) return v;
-    const copy = [...v];
-    while (copy.length < dartIndex) copy.push(null);
-    copy[dartIndex] = dart;
-    return copy;
-  });
+  let visits = replaceDart(game.visits, visitIndex, dartIndex, dart);
   const next = replay({ ...game, visits });
   let dropped = 0;
   for (let i = visitIndex; i < visits.length; i++) {

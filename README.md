@@ -25,4 +25,4 @@ Die angezeigte Adresse (`http://localhost:5173`) öffnen. Tests: `npm test`.
 - `tests`: automatische Tests
 
 ## Stand
-Etappe 1 von 5: Spiel mit manueller Eingabe, Ansage, Korrektur und Finish-Hilfe.
+Etappe 2 von 5: Spiel mit manueller Eingabe, Training und Computergegner.

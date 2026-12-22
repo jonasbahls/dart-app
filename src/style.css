@@ -163,3 +163,21 @@ dialog::backdrop { background: #000b; }
   .bar button { padding-inline: 8px; }
   .players-list span { font-size: 15px; }
 }
+/* Computer und Training */
+.bot { display: grid; gap: 6px; justify-items: center; min-height: 0; }
+.bot .board { width: min(100%, 44dvh); }
+.bot button { width: 100%; }
+.bot button:disabled { opacity: 1; background: none; color: var(--muted); }
+.board .mark circle { fill: var(--amber); stroke: #000; stroke-width: 2; }
+.board .mark text { fill: #000; font-size: 14px; font-weight: 700; text-anchor: middle; dominant-baseline: central; }
+.kinds { display: grid; gap: 8px; }
+.kinds button { display: grid; text-align: left; padding: 10px 16px; }
+.kinds button b { font-size: 24px; } .kinds button span { color: var(--muted); }
+.kinds button[aria-pressed=true] { background: var(--cream); color: #16180f; } .kinds button[aria-pressed=true] span { color: #4a4c3f; }
+.solo.over .rest { font-size: min(50cqh, 34cqw) !important; }
+.solo.over .result { max-height: 44dvh; align-content: start; }
+@media (orientation: landscape) {
+  .bot { grid-template-rows: minmax(0, 1fr) auto; }
+  .bot .board { width: auto; height: 100%; max-width: 100%; min-height: 0; }
+  .solo.over .result { max-height: none; }
+}
