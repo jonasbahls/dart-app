@@ -63,7 +63,7 @@ export function GameScreen({ game, settings, onGame, onSettings, onHome, onRemat
   const [left, setLeft] = useState(0);
   useEffect(() => {
     if (!counting) return;
-    let n = camera ? 6 : 4;
+    let n = 4;
     setLeft(n);
     const t = setInterval(() => { if (--n > 0) setLeft(n); else setGate({ turn, state: 'go' }); }, 1000);
     return () => clearInterval(t);
