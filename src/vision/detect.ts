@@ -15,7 +15,7 @@ const toPx = (v: number) => (v + RADIUS) * SCALE;
 const toMm = (v: number) => v / SCALE - RADIUS;
 
 const LOW = 14;    // Änderung, ab der ein Pixel überhaupt zählt
-const STRONG = 32; // Änderung, die sicher kein Rauschen ist
+export const STRONG = 32; // Änderung, die sicher kein Rauschen ist
 
 const FAINT = 2;   // Bildrauschen auf schwarzem Grund
 
@@ -63,6 +63,8 @@ export function difference(cv: CV, before: Img, after: Img): Change {
   const u = up.data as Uint8Array, d = down.data as Uint8Array, out = new Uint8Array(rows * cols);
   for (let i = 0, k = 0; i < out.length; i++, k += 3)
     out[i] = Math.max(u[k], u[k + 1], u[k + 2], d[k], d[k + 1], d[k + 2]);
+  // Die Ecken zeigen nur Wand und Hintergrund. Was sich dort ändert, geht die Scheibe nichts an.
+  for (let y = 0, i = 0; y < rows; y++) for (let x = 0; x < cols; x++, i++) if ((x - cols / 2) ** 2 + (y - rows / 2) ** 2 > (cols / 2) ** 2) out[i] = 0;
   const change = { map: out, even: new Uint8Array(even.data), now: new Uint8Array(smooth.data) };
   [even, kernel, smooth, hi, lo, up, down].forEach((m) => m.delete());
   return change;

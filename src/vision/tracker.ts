@@ -1,5 +1,5 @@
 import { follow, Frame, rectify } from './calibration';
-import { blobs, Change, CV, difference, findDart, Found, Guess, guesses, Img, RADIUS, SCALE, SIZE } from './detect';
+import { Blob, blobs, Change, CV, difference, findDart, Found, Guess, guesses, Img, RADIUS, SCALE, SIZE, STRONG } from './detect';
 import { apply, invert, Mat } from './homography';
 import { Fix, Learned, NONE, samePlace, shift, SURE } from './learn';
 import { cameraPose, Pose } from './pose';
@@ -18,6 +18,7 @@ export type Look =
 
 const NOTICE = 250;   // so viel geänderte Fläche (Pixel) ist mehr als Rauschen
 const EMPTY = 900;    // höchstens so viel Abweichung hat die Scheibe ohne Pfeile
+const CLEAR = 1000;   // echte Pfeile ändern mindestens so viel, meist das Doppelte
 const REST = 700;     // so viel Änderung neben einem gefundenen Pfeil kann ein zweiter sein
 const DOUBLE = 9500; // mehr Änderung, als ein einzelner Pfeil macht
 const HUGE = 20000;   // mehr ist kein Pfeil, sondern eine Hand oder Person
@@ -55,7 +56,8 @@ export function findDarts(cv: CV, before: Img, after: Img, pose: Pose, max = 3, 
   while (darts.length < max && parts.length && parts[0].solid >= (darts.length ? REST : NOTICE)) {
     const found = findDart(change, parts, pose);
     // Reste von Flights sehen manchmal wie ein weiterer Pfeil aus, dann aber neben der Scheibe.
-    if (!found || (darts.length && Math.hypot(found.tip.x, found.tip.y) > 175)) break;
+    // Neben der Scheibe steckt kein Pfeil.
+    if (!found || Math.hypot(found.tip.x, found.tip.y) > 235 || (darts.length && Math.hypot(found.tip.x, found.tip.y) > 175)) break;
     const d = judge(found, fix);
     // Zwei Pfeile auf einmal sind schwerer zu trennen: den zweiten immer bestätigen lassen.
     darts.push(darts.length ? { ...d, sure: false } : d);
@@ -65,18 +67,72 @@ export function findDarts(cv: CV, before: Img, after: Img, pose: Pose, max = 3, 
   return { darts, more: darts.length > 0 && darts.length < max && ((parts[0]?.solid ?? 0) >= REST || (darts.length < 2 && strong > DOUBLE)) };
 }
 
+const total = (parts: { strong: number }[]) => parts.reduce((s, b) => s + b.strong, 0);
+
+/** Stelle, die ein Pfeil verändert hat: alle Pixel und die deutlichen davon. */
+interface Spot { area: Int32Array; core: Int32Array }
+const spotOf = (change: Change, parts: Blob[]): Spot => {
+  const area: number[] = [], core: number[] = [];
+  for (const b of parts) for (const i of b.pixels) { area.push(i); if (change.map[i] >= STRONG) core.push(i); }
+  return { area: Int32Array.from(area), core: Int32Array.from(core) };
+};
+
+/** Mittlere Abweichung an den Pixeln, Helligkeit vorher angeglichen: Ein Schatten zählt so nicht. */
+function unlike(now: Uint8Array, old: Uint8Array, at: Int32Array): number {
+  let sum = 0;
+  for (let c = 0; c < 3; c++) {
+    const q: number[] = [];
+    for (let k = 0; k < at.length; k += 3) q.push((now[at[k] * 3 + c] + 4) / (old[at[k] * 3 + c] + 4));
+    q.sort((x, y) => x - y);
+    const gain = Math.min(1.6, Math.max(0.4, q[q.length >> 1] ?? 1));
+    for (const i of at) sum += Math.abs(now[i * 3 + c] - gain * old[i * 3 + c]);
+  }
+  return sum / (at.length * 3 || 1);
+}
+
+const CELL = 58; // Kantenlänge der Felder für den Lichtausgleich in Pixeln (29 mm)
+/** `old` im Licht von `now`: je Feld der mittlere Helligkeitsunterschied, dazwischen fließend. */
+export function relight(cv: CV, old: Img, now: Img): Img {
+  const out = new cv.Mat(SIZE, SIZE, cv.CV_8UC3), a = old.data as Uint8Array, b = now.data as Uint8Array, d = out.data as Uint8Array;
+  const n = SIZE / CELL, gain = new Float32Array(n * n);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const q: number[] = [];
+    for (let y = 2; y < CELL; y += 4) for (let x = 2; x < CELL; x += 4) {
+      const k = ((j * CELL + y) * SIZE + i * CELL + x) * 3;
+      q.push((b[k] + b[k + 1] + b[k + 2] + 12) / (a[k] + a[k + 1] + a[k + 2] + 12));
+    }
+    q.sort((x, y) => x - y);
+    gain[j * n + i] = Math.min(2.5, Math.max(0.4, q[q.length >> 1]));
+  }
+  for (let y = 0; y < SIZE; y++) {
+    const v = Math.min(n - 1, Math.max(0, (y + 0.5) / CELL - 0.5)), j = Math.min(n - 2, Math.floor(v)), fy = v - j;
+    for (let x = 0; x < SIZE; x++) {
+      const u = Math.min(n - 1, Math.max(0, (x + 0.5) / CELL - 0.5)), i = Math.min(n - 2, Math.floor(u)), fx = u - i, g = j * n + i;
+      const w = (gain[g] * (1 - fx) + gain[g + 1] * fx) * (1 - fy) + (gain[g + n] * (1 - fx) + gain[g + n + 1] * fx) * fy, k = (y * SIZE + x) * 3;
+      d[k] = Math.min(255, a[k] * w); d[k + 1] = Math.min(255, a[k + 1] * w); d[k + 2] = Math.min(255, a[k + 2] * w);
+    }
+  }
+  return out;
+}
+
 /** Verfolgt eine Scheibe über ruhige Bilder hinweg. */
 export class Tracker {
   /** Zahl der Pfeile, die gerade stecken. */
   count = 0;
   /** Draufsichten vor und nach dem letzten Fund, für den Testmodus. */
   last: { before: Img; after: Img; pose: Pose } | null = null;
+  /** Wo die steckenden Pfeile sind. */
+  private spots: Spot[] = [];
+  /** Nach dem Ziehen: So oft war etwas anders, ohne dass es ein Pfeil war. */
+  private odd = -1;
+  /** Die Scheibe hat sich deutlich bewegt, seit sie zuletzt leer zu sehen war. */
+  private jolt = false;
   private empty: Img | null = null;
   private ref: Img | null = null;
 
   constructor(private cv: CV, private toImage: Mat, private learned: Learned | null = null) {}
 
-  reset() { this.drop(); this.count = 0; }
+  reset() { this.drop(); this.count = 0; this.spots = []; }
 
   private drop() {
     for (const m of new Set([this.empty, this.ref, this.last?.before, this.last?.after])) m?.delete();
@@ -87,6 +143,41 @@ export class Tracker {
     const old = new Set([this.empty, this.ref, this.last?.before, this.last?.after]);
     this.ref = ref; this.empty = empty; this.last = last;
     for (const m of old) if (m && m !== ref && m !== empty && m !== last?.before && m !== last?.after) m.delete();
+  }
+
+  private free(m: Img) { if (m !== this.empty && m !== this.ref && m !== this.last?.before && m !== this.last?.after && !m.isDeleted()) m.delete(); }
+
+  /**
+   * Prüft jeden gemerkten Pfeil einzeln: Sieht seine Stelle wieder aus wie die leere Scheibe?
+   * Was sonst im Bild passiert (Schatten, schon der nächste Pfeil), stört dabei nicht.
+   */
+  private pulled(now: Img, pose: Pose): Look | null {
+    const cv = this.cv, n = now.data as Uint8Array, e = this.empty!.data as Uint8Array, r = this.ref!.data as Uint8Array;
+    const state = this.spots.map((s) => {
+      const free = unlike(n, e, s.core), stuck = unlike(n, r, s.core);
+      return free < 0.5 * stuck ? 'gone' : stuck < 0.6 * free ? 'here' : 'unclear';
+    });
+    if (!state.includes('gone')) return null;
+    if (!state.includes('here')) {
+      const lit = relight(cv, this.empty!, now), change = difference(cv, lit, now), parts = blobs(cv, change.map);
+      const clean = parts.reduce((s, b) => s + b.solid, 0) < EMPTY;
+      // Unklare Stellen: nur frei, wenn dort nichts mehr ist oder schon ein neuer Pfeil steckt.
+      const sure = clean || !state.includes('unclear') || (total(parts) < HUGE && findDarts(cv, lit, now, pose, 1).darts.length > 0);
+      if (sure) {
+        this.count = 0; this.spots = []; this.odd = clean && !this.jolt ? -1 : 0;
+        if (clean) { lit.delete(); this.keep(now, now); } else { this.keep(lit, lit); now.delete(); }
+        return { kind: 'cleared' };
+      }
+      lit.delete();
+      return null;
+    }
+    // Nur ein Teil ist weg: diese Stellen im Vergleichsbild wieder leer machen.
+    const ref = this.ref!.clone(), d = ref.data as Uint8Array, from = this.empty!.data as Uint8Array;
+    this.spots.forEach((s, k) => { if (state[k] === 'gone') for (const i of s.area) for (let c = i * 3; c < i * 3 + 3; c++) d[c] = from[c]; });
+    this.spots = this.spots.filter((_, k) => state[k] !== 'gone');
+    this.count = Math.max(1, this.spots.length);
+    this.keep(ref, this.empty); now.delete();
+    return { kind: 'removed' };
   }
 
   /**
@@ -102,38 +193,54 @@ export class Tracker {
       const q = apply(back, apply(r.toImage, { x, y })); return s + Math.hypot(q.x - x, q.y - y) / 4;
     }, 0);
     if (moved > 0.4) this.toImage = r.toImage;
+    if (moved > 2.5) this.jolt = true;
     const now = toImg(this.cv, rectify(frame, this.toImage, SIZE, RADIUS));
     const pose = cameraPose(this.toImage, frame.width, frame.height);
-    if (!this.ref || !this.empty) { this.keep(now, now); return { kind: 'ready' }; }
+    if (!this.ref || !this.empty) { this.jolt = false; this.keep(now, now); return { kind: 'ready' }; }
 
-    const cv = this.cv, change = difference(cv, this.ref, now), parts = blobs(cv, change.map);
-    const strong = parts.reduce((s, b) => s + b.strong, 0);
+    const cv = this.cv;
+    if (this.count) {
+      const l = this.pulled(now, pose);
+      if (l) return l;
+    }
+    let ref = this.ref, change = difference(cv, ref, now), parts = blobs(cv, change.map);
     if (!parts.length || parts[0].solid < NOTICE) {
+      if (!this.count) { this.odd = -1; this.jolt = false; }
       // Nichts Neues: Vergleichsbild auffrischen, damit langsames Tageslicht nicht stört.
       this.keep(now, this.count ? this.empty : now);
       return { kind: 'same' };
     }
-    if (this.count) {
-      const rest = blobs(cv, difference(cv, this.empty, now).map);
-      if (rest.reduce((s, b) => s + b.solid, 0) < EMPTY) {
-        this.count = 0; this.keep(now, now);
-        return { kind: 'cleared' };
+    let strong = total(parts);
+    if (strong > DOUBLE) {
+      // Viel Änderung: vielleicht nur ein Schatten, der gekommen oder gegangen ist.
+      const lit = relight(cv, ref, now), c = difference(cv, lit, now), p = blobs(cv, c.map);
+      if (!p.length || p[0].solid < NOTICE) {
+        lit.delete();
+        this.keep(now, this.count ? relight(cv, this.empty, now) : now);
+        return { kind: 'same' };
       }
-      // Sieht die geänderte Stelle jetzt wieder aus wie die leere Scheibe, wurde etwas entfernt.
-      const e = this.empty.data as Uint8Array, a = this.ref.data as Uint8Array, b = now.data as Uint8Array;
-      let was = 0, is = 0;
-      for (const p of parts) for (const i of p.pixels) for (let c = i * 3; c < i * 3 + 3; c++) {
-        was += Math.abs(a[c] - e[c]); is += Math.abs(b[c] - e[c]);
-      }
-      if (is < 0.4 * was) { this.keep(now, this.empty); return { kind: 'removed' }; }
+      if (total(p) < 0.5 * strong) { ref = lit; change = c; parts = p; strong = total(p); } else lit.delete();
     }
-    if (strong > HUGE) { now.delete(); return { kind: 'blocked' }; }
-    const { darts, more } = findDarts(cv, this.ref, now, pose, 3, this.learned);
+    const drop = () => { now.delete(); if (ref !== this.ref) ref.delete(); };
+    if (strong > HUGE) { drop(); return { kind: 'blocked' }; }
+    // Ist die Scheibe beim Ziehen verrutscht, bleiben kleine Reste: Nur Deutliches ist ein Pfeil.
+    const faint = this.odd >= 0 && this.jolt && parts[0].solid < CLEAR;
+    const { darts, more } = faint ? { darts: [], more: false } : findDarts(cv, ref, now, pose, 3, this.learned);
+    // Direkt nach dem Ziehen bleibt manchmal ein Rest, z. B. weil die Scheibe verrutscht ist: neues leeres Bild.
+    if (!darts.length && !absorb && this.odd >= 0 && ++this.odd >= 2) {
+      if (ref !== this.ref) ref.delete();
+      this.odd = -1; this.jolt = false; this.keep(now, now);
+      return { kind: 'same' };
+    }
+    if (!accept || (!darts.length && !absorb)) { drop(); return { kind: 'blocked' }; }
+    this.spots.push(spotOf(change, parts));
     // Von Hand eingetragen, aber für die Kamera nicht als Pfeil zu erkennen: trotzdem merken.
-    if (!darts.length && accept && absorb) { this.count++; this.keep(now, this.empty); return { kind: 'same' }; }
-    if (!darts.length || !accept) { now.delete(); return { kind: 'blocked' }; }
+    if (!darts.length) { this.odd = -1; this.count++; this.keep(now, this.empty); this.free(ref); return { kind: 'same' }; }
+    // Bei wechselndem Schatten ist die Spitze schlechter zu erkennen: lieber nachfragen.
+    if (ref !== this.ref || (this.odd >= 0 && this.jolt)) for (const d of darts) d.sure = false;
+    this.odd = -1;
     this.count += darts.length;
-    this.keep(now, this.empty, { before: this.ref, after: now, pose });
+    this.keep(now, this.empty, { before: ref, after: now, pose });
     return absorb ? { kind: 'same' } : { kind: 'darts', darts, more };
   }
 }

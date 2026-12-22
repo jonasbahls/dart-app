@@ -179,6 +179,8 @@ export function LocalReferee(props: Props & HostProps) {
       } else if (l.kind === 'cleared' || l.kind === 'ready') {
         waiting.current = false; setTips([]); setMore(false); setStatus('ready');
         if (l.kind === 'cleared' && !silent) now.current.onCleared();
+        // Vielleicht steckt schon der nächste Pfeil: gleich noch einmal hinsehen.
+        if (l.kind === 'cleared') dirty.current = true;
       } else if (l.kind === 'lost') setStatus('lost');
       else if (l.kind === 'blocked') setStatus(waiting.current ? 'pull' : 'blocked');
       else setStatus(waiting.current ? 'pull' : 'ready');

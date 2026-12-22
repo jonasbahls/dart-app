@@ -87,6 +87,26 @@ describe('Pfeilerkennung', () => {
     expect(t.look(picture([A], { seed: 4 })).kind).toBe('same');
     expect(fields(t.look(picture([A, B], { seed: 5 })))).toEqual([label(fieldAt(B.x, B.y))]);
   }, 30000);
+  it('merkt das Ziehen auch, wenn sofort der nächste Pfeil steckt', () => {
+    const t = new Tracker(cv, truth), D = { x: -60, y: -100 };
+    [[], [A], [A, B], [A, B, C]].forEach((d, i) => t.look(picture(d, { seed: i + 1 })));
+    expect(t.count).toBe(3);
+    // Fast dieselbe Stelle wie vorher und eine ganz andere.
+    for (const next of [{ x: A.x + 3, y: A.y - 4 }, D]) {
+      expect(t.look(picture([next], { seed: 8 }), false).kind).toBe('cleared');
+      expect(fields(t.look(picture([next], { seed: 9 })))).toEqual([label(fieldAt(next.x, next.y))]);
+      expect(t.count).toBe(1);
+    }
+  }, 40000);
+  it('hält die Scheibe nicht für leer, solange ein Pfeil steckt', () => {
+    const t = new Tracker(cv, truth);
+    [[], [A], [A, B], [A, B, C]].forEach((d, i) => t.look(picture(d, { seed: i + 1 })));
+    expect(t.look(picture([B], { seed: 6 }), false).kind).toBe('removed');
+    expect(t.look(picture([B], { seed: 7 }), false).kind).toBe('same');
+    expect(t.look(picture([B], { seed: 8, hand: true }), false).kind).toBe('blocked');
+    expect(t.count).toBe(1);
+    expect(t.look(picture([], { seed: 9 }), false).kind).toBe('cleared');
+  }, 40000);
   it('fragt nach, wenn die Spitze am Draht steckt', () => {
     const t = new Tracker(cv, truth), a = (9 * Math.PI) / 180, p = { x: 130 * Math.sin(a), y: -130 * Math.cos(a) };
     t.look(picture([]));
