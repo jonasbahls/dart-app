@@ -266,3 +266,15 @@ dialog::backdrop { background: #000b; }
 .entries td:last-child { padding: 0; } .entries td:last-child button { font-size: 26px; }
 @media (min-width: 700px) { .heat-body { display: grid; grid-template-columns: 1.1fr 1fr; gap: 24px; align-items: center; } }
 @media (max-width: 699px) { .heat-body { display: grid; gap: 16px; } .entries { font-size: 18px; } .entries th, .entries td { padding-inline: 4px; } }
+/* Trainingsplan */
+.plan, .findings, .skills { list-style: none; padding: 0; display: grid; gap: 10px; }
+.plan li { display: flex; gap: 14px; align-items: center; justify-content: space-between; background: var(--panel); border-radius: 8px; padding: 12px 14px; }
+.plan h3, .findings h3, .skills h3 { margin: 0; font-size: 24px; } .plan p, .skills p { color: var(--muted); }
+.plan li button { min-height: 60px; padding-inline: 20px; flex: none; } .plan .done h3 { color: var(--muted); } .plan strong { flex: none; }
+.findings li { border-left: 4px solid var(--amber); padding: 2px 0 2px 14px; }
+.skills li { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: baseline; background: var(--panel); border-radius: 8px; padding: 10px 14px; }
+.skills p, .skills i { grid-column: 1 / -1; } .skills strong { color: var(--muted); font-weight: 500; } .skills .weak strong { color: var(--amber); font-weight: 700; } .skills .strong strong { color: var(--cream); font-weight: 700; }
+.skills p b { color: var(--cream); }
+.skills i { display: block; position: relative; height: 14px; background: var(--key); border-radius: 0 4px 4px 0; }
+.skills i b { display: block; height: 100%; background: #8f927f; border-radius: 0 4px 4px 0; } .skills .weak i b { background: var(--amber); }
+.skills i u { position: absolute; left: 50%; top: -4px; bottom: -4px; width: 2px; background: var(--cream); }

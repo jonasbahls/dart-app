@@ -13,6 +13,8 @@ export interface Entry {
   highFinish: number; bestLeg: number;
   /** null: Training, Einzelspiel oder nicht beendet. */
   won: boolean | null; finished: boolean;
+  /** Gegen den Computer gespielt, der sich anpasst. */
+  adaptive?: boolean;
   /** Alle gewerteten Pfeile, auch ohne bekannten Trefferpunkt. */
   throws: Dart[];
 }
@@ -41,7 +43,7 @@ function gameEntries(g: Game, name: string): Entry[] {
       s100: t.s100, s140: t.s140, s180: t.s180,
       doubleHits: t.doubleHits, doubleAttempts: t.doubleAttempts, highFinish: t.highFinish,
       bestLeg: g.config.start === 501 ? t.bestLeg : 0,
-      won: s.winner === null || !others.length ? null : s.winner === i, finished: s.winner !== null,
+      won: s.winner === null || !others.length ? null : s.winner === i, finished: s.winner !== null, adaptive: g.players.some((o) => o.level === 0),
       throws: s.visits.filter((v) => v.player === i).flatMap((v) => g.visits[v.index].slice(0, v.used)).filter((d): d is Dart => !!d),
     }];
   });

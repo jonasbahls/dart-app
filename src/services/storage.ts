@@ -1,4 +1,7 @@
 import type { Config, Game, NewPlayer } from '../core/game';
+import { opponentAverage } from '../core/adapt';
+import type { Unit } from '../core/analysis';
+import { entriesOf } from '../core/stats';
 import type { Training } from '../core/training';
 import type { Dart } from '../core/game';
 import type { Field } from '../core/board';
@@ -49,6 +52,11 @@ export const loadTraining = (): Training | null => {
   return t && Array.isArray(t.visits) && Array.isArray(t.undo) && Array.isArray(t.tasks) ? t : null;
 };
 export const saveTraining = (t: Training) => write('dart.training', t);
+
+/** Trainingsplan des Tages. */
+export interface Plan { day: string; player: string; since: number; units: Unit[] }
+export const loadPlan = (): Plan | null => { const p = read<Plan>('dart.plan'); return p && Array.isArray(p.units) ? p : null; };
+export const savePlan = (p: Plan) => write('dart.plan', p);
 
 export interface Calibration {
   /** Bildgröße, für die sie gilt. Nach dem Drehen des Geräts passt sie nicht mehr. */
@@ -107,3 +115,10 @@ const loadAll = async <T>(name: 'games' | 'trainings' | 'shots'): Promise<T[]> =
 export const loadShots = () => loadAll<TestShot>('shots');
 export const loadGames = () => loadAll<Game>('games');
 export const loadTrainings = () => loadAll<Training>('trainings');
+
+/** Stärke für den Computer, der sich anpasst: Mittel über alle Mitspieler mit Vorgeschichte. */
+export async function estimateOpponent(names: string[]): Promise<number | null> {
+  const [games, trainings] = await Promise.all([loadGames(), loadTrainings()]), main = mainPlayer();
+  const all = names.map((n) => opponentAverage(entriesOf(games, trainings, n, main))).filter((a) => a !== null);
+  return all.length ? all.reduce((a, b) => a + b, 0) / all.length : null;
+}

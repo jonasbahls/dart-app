@@ -14,8 +14,8 @@ export interface Dart extends Field {
   maybe?: Field[];
 }
 
-/** level gesetzt = Computergegner */
-export interface Player { id: string; name: string; level?: number }
+/** level gesetzt = Computergegner, 0 = passt sich an. average: dessen Stärke zu Spielbeginn. */
+export interface Player { id: string; name: string; level?: number; average?: number }
 export type NewPlayer = Omit<Player, 'id'>;
 
 export interface Config {

@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'preact/hooks';
 import { Field, label, longLabel, MISS } from '../core/board';
-import { botDart } from '../core/bot';
+import { liveAverage } from '../core/adapt';
+import { botLevel, botTarget, throwAt } from '../core/bot';
+import { sigmaFor } from '../core/skill';
 import { bestCheckout, maxFinish } from '../core/checkout';
 import { addDart, addDarts, editDart, findDoubt, Game, replay, undoToHuman, VisitInfo } from '../core/game';
 import { keepAwake } from '../services/wakelock';
@@ -46,9 +48,11 @@ export function GameScreen({ game, settings, onGame, onSettings, onHome, onRemat
   const paused = edit !== null || history || doubt !== null || adding;
   useEffect(() => {
     if (!botTurn || paused) return;
+    const level = players[s.current].level!;
+    const strength = level === 0 ? sigmaFor(liveAverage(game, s, s.current)) : botLevel(level).sigma;
     const wait = s.dartsThrown === 0 ? settings.botPause + 1.2 : settings.botPause;
     const t = setTimeout(() => {
-      onGame(addDart(game, botDart(players[s.current].level!, s.rest[s.current], s.dartsLeft, config.out)), 'dart');
+      onGame(addDart(game, throwAt(botTarget(s.rest[s.current], s.dartsLeft, config.out), strength)), 'dart');
     }, wait * 1000);
     return () => clearTimeout(t);
   }, [game, botTurn, paused, settings.botPause]);

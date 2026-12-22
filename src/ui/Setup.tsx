@@ -1,7 +1,8 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { LEVELS } from '../core/bot';
 import type { Config, NewPlayer } from '../core/game';
-import type { Setup } from '../services/storage';
+import { START_AVERAGE } from '../core/adapt';
+import { estimateOpponent, Setup } from '../services/storage';
 
 export function Choice<T extends string | number>({ label, value, options, onChange }:
   { label: string; value: T; options: [T, string][]; onChange: (v: T) => void }) {
@@ -35,6 +36,14 @@ export function SetupScreen({ initial, running, onStart, onBack }: Props) {
   const [players, setPlayers] = useState(initial.players);
   const patch = (i: number, p: Partial<NewPlayer>) => setPlayers(players.map((x, j) => (j === i ? { ...x, ...p } : x)));
   const humans = players.filter((p) => p.level === undefined).length;
+  const adapts = players.some((p) => p.level === 0), names = players.filter((p) => p.level === undefined).map((p) => p.name.trim()).join('\n');
+  const [strength, setStrength] = useState<number | null>(null);
+  useEffect(() => {
+    if (!adapts) return;
+    let live = true;
+    estimateOpponent(names.split('\n')).then((a) => { if (live) setStrength(a); }, () => {});
+    return () => { live = false; };
+  }, [adapts, names]);
   const set = (c: Partial<Config>) => setConfig({ ...config, ...c });
   const start = () => onStart({ config, players: players.map((p, i) => ({ ...p, name: p.name.trim() || `Spieler ${i + 1}` })) });
   return (
@@ -53,8 +62,9 @@ export function SetupScreen({ initial, running, onStart, onBack }: Props) {
                 ? <input value={p.name} maxLength={16} aria-label={`Name Spieler ${i + 1}`} autocomplete="off"
                     onFocus={(e) => e.currentTarget.select()} onInput={(e) => patch(i, { name: e.currentTarget.value })} />
                 : <select value={p.level} aria-label={`Stärke ${p.name}`} onChange={(e) => {
-                    const level = Number(e.currentTarget.value); patch(i, { level, name: `Computer ${level}` });
+                    const level = Number(e.currentTarget.value); patch(i, { level, name: level ? `Computer ${level}` : 'Computer' });
                   }}>
+                    <option value={0}>Passt sich an</option>
                     {LEVELS.map((l) => <option key={l.level} value={l.level}>Computer {l.level} (Ø {l.average})</option>)}
                   </select>}
               {i > 0 && <button type="button" onClick={() => {
@@ -65,8 +75,10 @@ export function SetupScreen({ initial, running, onStart, onBack }: Props) {
           ))}
           {players.length < 6 && <div class="row">
             <button type="button" onClick={() => setPlayers([...players, { name: `Spieler ${players.length + 1}` }])}>Spieler hinzufügen</button>
-            <button type="button" onClick={() => setPlayers([...players, { name: 'Computer 3', level: 3 }])}>Computer hinzufügen</button>
+            <button type="button" onClick={() => setPlayers([...players, { name: 'Computer', level: 0 }])}>Computer hinzufügen</button>
           </div>}
+          {adapts && <p class="hint">{strength === null ? `Der Computer kennt dich noch nicht. Er beginnt mit Ø ${START_AVERAGE} und passt sich nach jedem Leg an.`
+            : `Der Computer spielt etwa so stark wie du, zurzeit Ø ${Math.round(strength)}. Er passt sich nach jedem Leg an.`}</p>}
         </fieldset>
       </div>
       <footer>

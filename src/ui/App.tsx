@@ -11,6 +11,7 @@ import { Home } from './Home';
 import { SettingsScreen } from './SettingsScreen';
 import { SetupScreen } from './Setup';
 import { TrainingScreen, TrainingSetup } from './Training';
+import { PlanScreen } from './Plan';
 import { StatsScreen } from './Stats';
 import { TestMode } from './TestMode';
 import { HostScreen, PairScreen } from './Devices';
@@ -23,7 +24,7 @@ const doubtText = (visits: Visit[]) => {
 };
 
 export function App() {
-  const [screen, setScreen] = useState<'home' | 'setup' | 'game' | 'settings' | 'training' | 'trainingSetup' | 'camera' | 'test' | 'devices' | 'host' | 'stats'>(() => (isHost() ? 'host' : 'home'));
+  const [screen, setScreen] = useState<'home' | 'setup' | 'game' | 'settings' | 'training' | 'trainingSetup' | 'camera' | 'test' | 'devices' | 'host' | 'stats' | 'plan'>(() => (isHost() ? 'host' : 'home'));
   const [back, setBack] = useState<'home' | 'game' | 'training' | 'test' | 'host'>('home');
   const toCamera = (from: typeof back) => () => { setBack(from); setScreen('camera'); };
   const [game, setGame] = useState<Game | null>(store.loadGame);
@@ -51,11 +52,17 @@ export function App() {
     if (text) speak(text, settings);
   };
 
-  const start = (s: store.Setup) => {
+  const start = async (s: store.Setup) => {
     store.saveSetup(s);
     // Ein abgebrochenes Spiel bleibt für die Statistik erhalten.
     if (game) { const old = replay(game); if (old.winner === null && old.visits.some((v) => game.players[v.player].level === undefined)) store.archiveGame(game).catch(() => setUnsaved(true)); }
-    keep(newGame(s.config, s.players));
+    let players = s.players;
+    if (players.some((p) => p.level === 0)) {
+      const names = players.filter((p) => p.level === undefined).map((p) => p.name);
+      const average = await store.estimateOpponent(names).catch(() => null);
+      if (average !== null) players = players.map((p) => (p.level === 0 ? { ...p, average } : p));
+    }
+    keep(newGame(s.config, players));
     setScreen('game');
   };
   const updateTraining = (t: Training, cause: 'dart' | 'fix') => {
@@ -66,8 +73,8 @@ export function App() {
     const text = doubtText(t.visits) ?? (cause === 'dart' ? trainingAnnouncement(t, replayTraining(t)) : null);
     if (text) speak(text, settings);
   };
-  const startTraining = (o: TrainingOptions) => {
-    const t = newTraining(o, Math.random, store.mainPlayer());
+  const startTraining = (o: TrainingOptions, player = store.mainPlayer()) => {
+    const t = newTraining(o, Math.random, player);
     setTraining(t); setUnsaved(!store.saveTraining(t));
     setScreen('training');
   };
@@ -87,14 +94,15 @@ export function App() {
         onHome={() => setScreen('home')} onCamera={toCamera('game')}
         onRematch={() => start({ config: game.config, players: [...game.players.slice(1), game.players[0]].map(({ name, level }) => ({ name, level })) })} />}
       {screen === 'camera' && <CameraScreen onBack={() => setScreen(back)} onTest={() => setScreen('test')} />}
+      {screen === 'plan' && <PlanScreen game={game} onStart={startTraining} onBack={() => setScreen('home')} />}
       {screen === 'stats' && <StatsScreen game={game} onBack={() => setScreen('home')} />}
       {screen === 'devices' && <PairScreen onBack={() => setScreen('home')} onHost={() => setScreen('host')}
         onPaired={() => changeSettings({ ...settings, input: 'camera' })} />}
       {screen === 'host' && <HostScreen onBack={() => setScreen('home')} onCamera={toCamera('host')} />}
       {screen === 'test' && <TestMode onBack={() => setScreen('home')} onCamera={toCamera('test')} />}
-      {screen === 'trainingSetup' && <TrainingSetup onStart={startTraining} onBack={() => setScreen('home')} />}
+      {screen === 'trainingSetup' && <TrainingSetup onStart={(o) => startTraining(o)} onBack={() => setScreen('home')} />}
       {screen === 'training' && training && <TrainingScreen key={training.id} training={training} settings={settings}
-        onTraining={updateTraining} onSettings={changeSettings} onHome={() => setScreen('home')} onAgain={() => startTraining(training.options)} onCamera={toCamera('training')} />}
+        onTraining={updateTraining} onSettings={changeSettings} onHome={() => setScreen('home')} onAgain={() => startTraining(training.options, training.player)} onCamera={toCamera('training')} />}
     </>
   );
 }
