@@ -217,7 +217,7 @@ dialog::backdrop { background: #000b; }
 .referee.none { grid-template-columns: 1fr; }
 .ref-view { position: relative; aspect-ratio: 1; border-radius: 8px; overflow: hidden; background: #000; }
 .ref-view video { position: absolute; width: 2px; height: 2px; opacity: .01; }
-.ref-view canvas, .ref-view svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ref-view canvas, .ref-view img, .ref-view svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .ref-view circle { fill: none; stroke: var(--amber); stroke-width: 3px; vector-effect: non-scaling-stroke; }
 .ref-side { display: grid; gap: 8px; align-content: center; }
 .ref-state { font-size: clamp(24px, 4dvh, 44px); font-weight: 700; line-height: 1.05; }
@@ -226,10 +226,17 @@ dialog::backdrop { background: #000b; }
 .slot.unsure { border-color: var(--amber); color: var(--amber); }
 .doubt { display: grid; gap: 6px; padding: 8px; border-radius: 8px; border: 2px solid var(--amber); }
 .doubt p { font-weight: 700; }
-.doubt button { font-size: 28px; font-weight: 700; } .doubt .other { font-size: 20px; }
+.doubt button { min-height: 64px; font-size: 30px; font-weight: 700; } .doubt .other { font-size: 20px; }
 .check { display: grid; justify-items: center; gap: 6px; } .check strong { font-size: 90px; line-height: 1; } .check .row { width: 100%; }
 @media (orientation: landscape) {
   .input.with-camera { grid-template-rows: none; align-content: end; overflow: auto; }
   .input.with-camera .bot .board { height: auto; width: min(100%, 34dvh); }
 }
 .with-camera .bot .board { width: min(100%, 26dvh); }
+/* Zweites Gerät */
+.code { font-size: 38px; font-weight: 700; letter-spacing: .08em; text-align: center; text-transform: uppercase; }
+.host-code { text-align: center; display: grid; gap: 6px; }
+.host-code strong { font-size: clamp(56px, 17vw, 120px); line-height: 1; letter-spacing: .04em; }
+.host-state { font-size: 24px; font-weight: 700; color: var(--amber); } .host-state.open { color: #5fd08c; } .host-state.offline { color: #ff7a69; }
+.ref-view img:not([src]) { visibility: hidden; }
+.ref-view.old img { opacity: .35; }

@@ -12,6 +12,8 @@ import { SettingsScreen } from './SettingsScreen';
 import { SetupScreen } from './Setup';
 import { TrainingScreen, TrainingSetup } from './Training';
 import { TestMode } from './TestMode';
+import { HostScreen, PairScreen } from './Devices';
+import { cameraLink, isHost } from '../services/remote';
 
 /** Unsicherer Pfeil: nachfragen, statt ein vielleicht falsches Ergebnis anzusagen. */
 const doubtText = (visits: Visit[]) => {
@@ -20,14 +22,15 @@ const doubtText = (visits: Visit[]) => {
 };
 
 export function App() {
-  const [screen, setScreen] = useState<'home' | 'setup' | 'game' | 'settings' | 'training' | 'trainingSetup' | 'camera' | 'test'>('home');
-  const [back, setBack] = useState<'home' | 'game' | 'training' | 'test'>('home');
+  const [screen, setScreen] = useState<'home' | 'setup' | 'game' | 'settings' | 'training' | 'trainingSetup' | 'camera' | 'test' | 'devices' | 'host'>(() => (isHost() ? 'host' : 'home'));
+  const [back, setBack] = useState<'home' | 'game' | 'training' | 'test' | 'host'>('home');
   const toCamera = (from: typeof back) => () => { setBack(from); setScreen('camera'); };
   const [game, setGame] = useState<Game | null>(store.loadGame);
   const [training, setTraining] = useState<Training | null>(store.loadTraining);
   const [settings, setSettings] = useState(store.loadSettings);
   const [unsaved, setUnsaved] = useState(false);
 
+  useEffect(() => { if (!isHost()) cameraLink(); }, []);
   useEffect(() => {
     document.addEventListener('click', unlockSpeech, { once: true, capture: true });
   }, []);
@@ -81,6 +84,9 @@ export function App() {
         onHome={() => setScreen('home')} onCamera={toCamera('game')}
         onRematch={() => start({ config: game.config, players: [...game.players.slice(1), game.players[0]].map(({ name, level }) => ({ name, level })) })} />}
       {screen === 'camera' && <CameraScreen onBack={() => setScreen(back)} onTest={() => setScreen('test')} />}
+      {screen === 'devices' && <PairScreen onBack={() => setScreen('home')} onHost={() => setScreen('host')}
+        onPaired={() => changeSettings({ ...settings, input: 'camera' })} />}
+      {screen === 'host' && <HostScreen onBack={() => setScreen('home')} onCamera={toCamera('host')} />}
       {screen === 'test' && <TestMode onBack={() => setScreen('home')} onCamera={toCamera('test')} />}
       {screen === 'trainingSetup' && <TrainingSetup onStart={startTraining} onBack={() => setScreen('home')} />}
       {screen === 'training' && training && <TrainingScreen key={training.id} training={training} settings={settings}

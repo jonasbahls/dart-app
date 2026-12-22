@@ -30,5 +30,10 @@ Verglichen werden ruhige Bilder vor und nach dem Wurf, beides entzerrt auf die D
 Ist die Kamera unsicher, fragt die App nach. Die Trefferquote lässt sich unter **Kamera einrichten > Trefferquote testen** messen.
 OpenCV.js (13 MB) wird erst geladen, wenn die Kamera benutzt wird, und bleibt danach offline verfügbar. Bilder verlassen das Gerät nie.
 
+## Zweites Gerät
+Ein Gerät filmt, ein anderes zeigt an und steuert (**Zweites Gerät** im Menü, Kopplung per Code). Das Spiel läuft auf dem Anzeige-Gerät.
+[PeerJS](https://peerjs.com) vermittelt nur den Kontakt und sieht dabei die Internetadressen. Bild und Spielstand gehen verschlüsselt direkt von Gerät zu Gerät, eine Umleitung über fremde Server ist abgeschaltet.
+Zum Testen mit eigenem Vermittler auf `localhost`: `VITE_PEER=9000 npm run build`.
+
 ## Stand
-Etappe 4 von 5: Spiel, Training, Computergegner, Kalibrierung und Pfeilerkennung mit einer Kamera.
+Etappe 5 von 5 läuft: Spiel, Training, Computergegner, Pfeilerkennung und zweites Gerät sind fertig. Es fehlen Statistik, Heatmap, anpassender Computer, Schwächen-Analyse, Erfolge und Datensicherung.

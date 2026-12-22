@@ -1,9 +1,11 @@
-import { ComponentChildren } from 'preact';
+import type { ComponentChildren, Ref } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Field, label, longLabel } from '../core/board';
-import type { Dart } from '../core/game';
+import { Dart, newId } from '../core/game';
 import { openCamera, stopCamera } from '../services/camera';
 import { Eye } from '../services/eye';
+import { Happened, LinkState, NO_VIEW, View } from '../services/link';
+import { cameraLink, pairedCode } from '../services/remote';
 import { loadCalibration } from '../services/storage';
 import { apply, Pt } from '../vision/homography';
 import { Motion } from '../vision/motion';
@@ -11,7 +13,7 @@ import type { Detected } from '../vision/tracker';
 import type { Shot } from '../vision/worker';
 
 const VIEW = 240; // Kantenlänge der Vorschau in Pixeln
-type Status = 'start' | 'load' | 'empty' | 'ready' | 'pull' | 'blocked' | 'lost';
+export type Status = 'start' | 'load' | 'empty' | 'ready' | 'pull' | 'blocked' | 'lost';
 
 export const toDart = (d: Detected): Dart => ({
   ...d.guesses[0].field, x: Math.round(d.found.tip.x * 10) / 10, y: Math.round(d.found.tip.y * 10) / 10, source: 'camera',
@@ -35,12 +37,31 @@ interface Props {
   children?: ComponentChildren;
 }
 
-/** Kamera im Spiel: Vorschau, Zustand und Pfeilerkennung. */
+/** Kamera im Spiel: die eines gekoppelten Geräts oder die eigene. */
 export function Referee(props: Props) {
+  const [paired] = useState(pairedCode);
+  return paired && !props.shots ? <RemoteReferee {...props} /> : <LocalReferee {...props} />;
+}
+
+interface HostProps {
+  /** Nicht auswerten, solange das andere Gerät nicht zuhört. */
+  hold?: () => boolean;
+  /** Ändert sich, wenn ein neues Spiel geöffnet wurde: Scheibe neu einlesen. */
+  session?: string;
+  freshCount?: number; restartCount?: number;
+  onView?: (v: View) => void;
+  /** Wird laufend mit Video und Ausschnitt aufgerufen. */
+  onFrame?: (v: HTMLVideoElement, box: { x: number; y: number; s: number }, moving: boolean) => void;
+  accepting?: string;
+}
+
+/** Vorschau, Zustand und Pfeilerkennung mit der Kamera dieses Geräts. */
+export function LocalReferee(props: Props & HostProps) {
   const now = useRef(props); now.current = props;
   const [calibration] = useState(loadCalibration);
   const video = useRef<HTMLVideoElement>(null), view = useRef<HTMLCanvasElement>(null);
   const eye = useRef<Eye | null>(null), count = useRef(0), waiting = useRef(false), absorb = useRef(false), dirty = useRef(true);
+  const era = useRef(0); // zählt hoch, wenn die Scheibe neu eingelesen wird
   const [status, setStatus] = useState<Status>('start');
   const [error, setError] = useState('');
   const [turn, setTurn] = useState(0);
@@ -64,7 +85,11 @@ export function Referee(props: Props) {
     before.current = props.closed; dirty.current = true;
     setStatus((s) => (waiting.current ? 'pull' : s === 'pull' ? 'ready' : s));
   }, [props.closed]);
-  useEffect(() => { if (props.manual) { absorb.current = true; dirty.current = true; } }, [props.manual]);
+  const manualBefore = useRef(props.manual ?? 0);
+  useEffect(() => {
+    if ((props.manual ?? 0) > manualBefore.current) { absorb.current = true; dirty.current = true; }
+    manualBefore.current = props.manual ?? 0;
+  }, [props.manual]);
 
   useEffect(() => {
     if (!calibration || !box) return;
@@ -97,11 +122,11 @@ export function Referee(props: Props) {
       const g = full.getContext('2d', { willReadFrequently: true })!;
       g.drawImage(v, 0, 0);
       const { data, width, height } = g.getImageData(0, 0, full.width, full.height);
-      const manual = absorb.current;
+      const manual = absorb.current, started = era.current;
       absorb.current = false;
       const p = now.current;
       const seen = await e.look({ data, width, height }, manual || (p.accept && !waiting.current), manual, !!p.shots);
-      if (!alive) return;
+      if (!alive || started !== era.current) return;
       const { look: l } = seen;
       count.current = seen.count;
       trouble = l.kind === 'blocked' ? trouble + 1 : 0;
@@ -122,9 +147,11 @@ export function Referee(props: Props) {
       if (!v?.videoWidth || !c || document.hidden) return;
       const g = c.getContext('2d', { willReadFrequently: true })!;
       g.drawImage(v, box.x, box.y, box.s, box.s, 0, 0, VIEW, VIEW);
-      if (motion.push(g.getImageData(0, 0, VIEW, VIEW).data)) { still = 0; dirty.current = true; return; }
+      const moving = motion.push(g.getImageData(0, 0, VIEW, VIEW).data);
+      now.current.onFrame?.(v, box, moving);
+      if (moving) { still = 0; dirty.current = true; return; }
       // Erst auswerten, wenn das Bild einen Moment ruhig ist; sonst alle paar Sekunden nachsehen.
-      if (++still < 4 || busy || (!dirty.current && Date.now() - lastLook < 2500)) return;
+      if (++still < 4 || busy || now.current.hold?.() || (!dirty.current && Date.now() - lastLook < 2500)) return;
       busy = true; dirty.current = false; lastLook = Date.now();
       look().catch(() => fail('Die Bilderkennung ist ausgefallen.')).finally(() => { busy = false; lastLook = Date.now(); });
     }, 130);
@@ -139,11 +166,24 @@ export function Referee(props: Props) {
     return () => document.removeEventListener('visibilitychange', wake);
   }, []);
 
-  const fresh = () => {
+  const forget = () => {
+    era.current++; absorb.current = false;
     eye.current?.reset(); count.current = 0; waiting.current = false; dirty.current = true;
-    setTips([]); setMore(false); setStuck(false); setStatus('empty');
-    now.current.onCleared();
+    setTips([]); setMore(false); setStuck(false); setStatus((s) => (s === 'start' || s === 'load' ? s : 'empty'));
   };
+  const fresh = () => { forget(); now.current.onCleared(); };
+
+  // Steuerung durch das andere Gerät. In einem neuen Spiel gelten alte Befehle nicht mehr.
+  const orders = useRef({ session: props.session, fresh: props.freshCount ?? 0, restart: props.restartCount ?? 0 });
+  useEffect(() => {
+    const old = orders.current, next = (orders.current = { session: props.session, fresh: props.freshCount ?? 0, restart: props.restartCount ?? 0 });
+    if (next.session !== old.session) { forget(); return; }
+    if (next.fresh > old.fresh) fresh();
+    if (next.restart > old.restart) setTurn((t) => t + 1);
+  }, [props.session, props.freshCount, props.restartCount]);
+
+  const spots = calibration && box ? tips.map((t) => { const p = apply(calibration.toImage, t); return { x: (p.x - box.x) / box.s, y: (p.y - box.y) / box.s }; }) : [];
+  useEffect(() => { now.current.onView?.({ status, error: calibration ? error : 'Am Kamera-Gerät ist die Kamera noch nicht eingerichtet.', stuck, more, spots }); }, [status, error, stuck, more, tips]);
 
   if (!calibration || !box) return (
     <div class="referee none">
@@ -151,30 +191,91 @@ export function Referee(props: Props) {
       <button class="primary" onClick={props.onSetup}>Kamera einrichten</button>
     </div>
   );
+  return (
+    <RefView view={{ status, error, stuck, more, spots }} accept={props.accept} idle={props.accepting} onFresh={fresh} onRestart={() => setTurn(turn + 1)} onSetup={props.onSetup}
+      picture={<><video ref={video} playsInline muted autoPlay aria-hidden="true" /><canvas ref={view} width={VIEW} height={VIEW} role="img" aria-label="Kamerabild der Scheibe" /></>}>
+      {props.children}
+    </RefView>
+  );
+}
+
+function RefView({ view: v, accept, idle, picture, link, onFresh, onRestart, onSetup, children }: {
+  view: View; accept: boolean; idle?: string; picture: ComponentChildren; link?: string;
+  onFresh: () => void; onRestart: () => void; onSetup?: () => void; children?: ComponentChildren;
+}) {
   const text: Record<Status, string> = {
     start: 'Kamera startet …', load: 'Bilderkennung wird geladen …', empty: 'Scheibe frei lassen, ohne Pfeile',
-    ready: props.accept ? 'Bereit, wirf!' : 'Bereit', pull: 'Pfeile ziehen', blocked: stuck ? 'Nicht erkannt. Steckt ein Pfeil? Dann von Hand eintragen.' : 'Etwas verdeckt die Scheibe',
+    ready: accept ? 'Bereit, wirf!' : 'Bereit', pull: 'Pfeile ziehen',
+    blocked: v.stuck ? 'Nicht erkannt. Steckt ein Pfeil? Dann von Hand eintragen.' : 'Etwas verdeckt die Scheibe',
     lost: 'Die Scheibe ist nicht an der gespeicherten Stelle.',
   };
+  const bad = link || v.error;
   return (
     <div class="referee">
-      <div class="ref-view">
-        <video ref={video} playsInline muted autoPlay aria-hidden="true" />
-        <canvas ref={view} width={VIEW} height={VIEW} role="img" aria-label="Kamerabild der Scheibe" />
-        <svg viewBox={`${box.x} ${box.y} ${box.s} ${box.s}`} aria-hidden="true">
-          {tips.map((t, i) => { const p = apply(calibration.toImage, t); return <circle key={i} cx={p.x} cy={p.y} r={box.s * 0.022} />; })}
-        </svg>
+      <div class={`ref-view${link ? ' old' : ''}`}>
+        {picture}
+        <svg viewBox="0 0 1 1" aria-hidden="true">{v.spots.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r={0.022} />)}</svg>
       </div>
       <div class="ref-side">
-        <p class={`ref-state ${error ? 'bad' : status}`} role="status">{error || text[status]}</p>
-        {more && !error && <p class="hint">Vielleicht steckt noch ein zweiter Pfeil. Prüfe die Anzahl.</p>}
-        {props.children}
-        {(status === 'pull' || (stuck && status === 'blocked')) && !error && <button onClick={fresh}>Scheibe ist leer</button>}
-        {(error || status === 'lost') && (
-          <div class="row"><button onClick={() => setTurn(turn + 1)}>Neu starten</button><button onClick={props.onSetup}>Einrichten</button></div>
+        <p class={`ref-state ${bad ? 'bad' : idle ? '' : v.status}`} role="status">{bad || idle || text[v.status as Status]}</p>
+        {v.more && !bad && <p class="hint">Vielleicht steckt noch ein zweiter Pfeil. Prüfe die Anzahl.</p>}
+        {children}
+        {!idle && !bad && (v.status === 'pull' || (v.stuck && v.status === 'blocked')) && <button onClick={onFresh}>Scheibe ist leer</button>}
+        {!link && (v.error || v.status === 'lost') && (
+          <div class="row"><button onClick={onRestart}>Neu starten</button>{onSetup && <button onClick={onSetup}>Einrichten</button>}</div>
         )}
       </div>
     </div>
+  );
+}
+
+const LINK_TEXT: Record<LinkState, string> = {
+  open: '', connecting: 'Verbindung zur Kamera wird aufgebaut …', waiting: 'Verbindung zur Kamera wird aufgebaut …',
+  missing: 'Kamera-Gerät nicht gefunden. Ist die App dort offen?', offline: 'Keine Internetverbindung zum Verbinden.',
+};
+
+/** Zeigt und steuert die Kamera des gekoppelten Geräts. */
+function RemoteReferee(props: Props) {
+  const now = useRef(props); now.current = props;
+  const [mount] = useState(newId);
+  const [link] = useState(cameraLink);
+  const [state, setState] = useState<LinkState>('connecting');
+  const [view, setView] = useState<View>(NO_VIEW);
+  const [seen, setSeen] = useState('');
+  const [fresh, setFresh] = useState(0), [restart, setRestart] = useState(0);
+  const image = useRef<HTMLImageElement>(null) as Ref<HTMLImageElement> & { current: HTMLImageElement | null };
+  const last = useRef('');
+
+  // Immer den vollständigen Wunsch schicken: So ist nach einem Abriss sofort wieder alles gleich.
+  const want = { mount, accept: props.accept, closed: props.closed, manual: props.manual ?? 0, fresh, restart, seen };
+  const wanted = useRef(want); wanted.current = want;
+  const tell = () => link?.send({ t: 'want', want: wanted.current });
+  useEffect(() => { tell(); }, [props.accept, props.closed, props.manual, fresh, restart, seen, state]);
+
+  useEffect(() => {
+    if (!link) return;
+    const take = (e: Happened) => {
+      if (e.mount !== mount) return;
+      // Doppelt zugestellt: nur noch einmal bestätigen, nicht noch einmal zählen.
+      if (e.id === last.current) { tell(); return; }
+      last.current = e.id;
+      if (e.kind === 'darts') now.current.onDarts(e.darts); else now.current.onCleared();
+      setSeen(e.id);
+    };
+    const offs = [link.onState(setState), link.onMessage((m) => {
+      if (m.t === 'view') setView(m.view);
+      else if (m.t === 'event') take(m.event);
+      else if (m.t === 'picture' && image.current) image.current.src = m.jpeg;
+    })];
+    const t = setInterval(tell, 2000);
+    return () => { offs.forEach((f) => f()); clearInterval(t); link.send({ t: 'want', want: { ...wanted.current, mount: '' } }); };
+  }, []);
+
+  return (
+    <RefView view={view} accept={props.accept} link={LINK_TEXT[state]} onFresh={() => setFresh(fresh + 1)} onRestart={() => setRestart(restart + 1)}
+      picture={<img ref={image} alt="Bild der Kamera" />}>
+      {props.children}
+    </RefView>
   );
 }
 

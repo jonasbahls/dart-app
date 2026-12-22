@@ -87,7 +87,7 @@ export function TrainingScreen({ training: t, settings, onTraining, onSettings, 
   const line = kind === 'free' ? `Average ${num(s.average)}`
     : kind === 'doubles' ? `${s.hits} Treffer mit ${s.darts} Pfeilen, ${rate}`
     : kind === 'finish' ? `${finished} von ${triesDone} geschafft` : `${s.darts} Pfeile`;
-  const place = kind === 'free' ? `${s.darts} Pfeile`
+  const place = kind === 'free' ? `${s.darts} ${s.darts === 1 ? 'Pfeil' : 'Pfeile'}`
     : `${kind === 'finish' ? 'Aufgabe' : 'Ziel'} ${Math.min(s.task + 1, t.tasks.length)} von ${t.tasks.length}`;
   const status = !last || open || kind === 'free' || kind === 'clock' ? ' '
     : kind === 'finish' ? `${t.tasks[last.task]} ${last.finished ? 'ausgemacht' : 'nicht geschafft'}`
