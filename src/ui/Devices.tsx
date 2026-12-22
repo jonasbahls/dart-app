@@ -46,7 +46,7 @@ export function PairScreen({ onBack, onHost, onPaired }: { onBack: () => void; o
   );
 }
 
-const NOBODY: Want = { mount: '', accept: false, closed: 0, manual: 0, fresh: 0, restart: 0, seen: '' };
+const NOBODY: Want = { mount: '', accept: false, closed: 0, thrown: 0, manual: 0, fresh: 0, restart: 0, seen: '' };
 
 /** Dieses Gerät ist nur Kamera. Gesteuert wird vom anderen Gerät. */
 export function HostScreen({ onBack, onCamera }: { onBack: () => void; onCamera: () => void }) {
@@ -98,7 +98,7 @@ export function HostScreen({ onBack, onCamera }: { onBack: () => void; onCamera:
         <p class={`host-state ${state}`} role="status">{state === 'open' ? 'Verbunden' : state === 'offline' ? 'Der Vermittlungsdienst ist nicht erreichbar. Prüfe die Internetverbindung.'
           : state === 'connecting' ? 'Verbindung wird vorbereitet …' : 'Warte auf das andere Gerät'}</p>
       </section>
-      <LocalReferee accept={want.accept} closed={want.closed} thrown={0} manual={want.manual} onSetup={onCamera}
+      <LocalReferee accept={want.accept} closed={want.closed} thrown={want.thrown ?? 0} manual={want.manual} onSetup={onCamera}
         session={want.mount} freshCount={want.fresh} restartCount={want.restart}
         accepting={active ? undefined : state === 'open' ? 'Starte am anderen Gerät ein Spiel' : 'Noch nicht verbunden'}
         hold={() => !open.current || !wanted.current.mount || pending.current !== null}

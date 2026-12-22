@@ -17,6 +17,7 @@ import { StatsScreen } from './Stats';
 import { TestMode } from './TestMode';
 import { HostScreen, PairScreen } from './Devices';
 import { cameraLink, isHost } from '../services/remote';
+import { atScreen, screenBefore } from '../services/update';
 
 /** Unsicherer Pfeil: nachfragen, statt ein vielleicht falsches Ergebnis anzusagen. */
 const doubtText = (visits: Visit[]) => {
@@ -24,8 +25,11 @@ const doubtText = (visits: Visit[]) => {
   return d && `Pfeil ${d.dart + 1} unsicher. ${d.value.maybe!.slice(0, 2).map(longLabel).join(' oder ')}?`;
 };
 
+const last = screenBefore();
+
 export function App() {
-  const [screen, setScreen] = useState<'home' | 'setup' | 'game' | 'settings' | 'training' | 'trainingSetup' | 'camera' | 'test' | 'devices' | 'host' | 'stats' | 'plan' | 'awards'>(() => (isHost() ? 'host' : 'home'));
+  const [screen, setScreen] = useState<'home' | 'setup' | 'game' | 'settings' | 'training' | 'trainingSetup' | 'camera' | 'test' | 'devices' | 'host' | 'stats' | 'plan' | 'awards'>(() => (isHost() ? 'host' : last === 'game' || last === 'training' ? last : 'home'));
+  useEffect(() => atScreen(screen), [screen]);
   const [back, setBack] = useState<'home' | 'game' | 'training' | 'test' | 'host'>('home');
   const toCamera = (from: typeof back) => () => { setBack(from); setScreen('camera'); };
   const [game, setGame] = useState<Game | null>(store.loadGame);

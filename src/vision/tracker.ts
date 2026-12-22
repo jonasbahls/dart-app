@@ -129,6 +129,8 @@ export class Tracker {
     }
     if (strong > HUGE) { now.delete(); return { kind: 'blocked' }; }
     const { darts, more } = findDarts(cv, this.ref, now, pose, 3, this.learned);
+    // Von Hand eingetragen, aber für die Kamera nicht als Pfeil zu erkennen: trotzdem merken.
+    if (!darts.length && accept && absorb) { this.count++; this.keep(now, this.empty); return { kind: 'same' }; }
     if (!darts.length || !accept) { now.delete(); return { kind: 'blocked' }; }
     this.count += darts.length;
     this.keep(now, this.empty, { before: this.ref, after: now, pose });

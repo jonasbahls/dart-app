@@ -19,7 +19,7 @@ export const NO_VIEW: View = { status: 'start', error: '', stuck: false, more: f
 export interface Want {
   /** Kennung des laufenden Spielbildschirms, leer = gerade kein Spiel offen. */
   mount: string;
-  accept: boolean; closed: number; manual: number; fresh: number; restart: number;
+  accept: boolean; closed: number; thrown: number; manual: number; fresh: number; restart: number;
   /** Letztes verarbeitetes Ereignis. */
   seen: string;
 }

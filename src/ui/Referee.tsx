@@ -55,12 +55,33 @@ interface HostProps {
   accepting?: string;
 }
 
+const TURNED = 'Die Kalibrierung passt nicht zu dieser Ausrichtung des Geräts. Drehe es zurück oder richte die Kamera neu ein.';
+const KEEP = 10 * 60000;
+/**
+ * Die Erkennung bleibt nach dem Verlassen eines Spiels kurz erhalten. Sonst würde sie nach
+ * einer Revanche die Scheibe mit steckenden Pfeilen für leer halten und beim Ziehen Treffer melden.
+ */
+let parked: { eye: Eye; key: string; count: number; timer: ReturnType<typeof setTimeout> } | null = null;
+const discard = () => { if (parked) { clearTimeout(parked.timer); parked.eye.close(); parked = null; } };
+function park(eye: Eye, key: string, count: number) {
+  discard();
+  parked = { eye, key, count, timer: setTimeout(discard, KEEP) };
+}
+function unpark(key: string) {
+  const p = parked;
+  if (!p || p.key !== key) { discard(); return null; }
+  clearTimeout(p.timer); parked = null;
+  return p;
+}
+
 /** Vorschau, Zustand und Pfeilerkennung mit der Kamera dieses Geräts. */
 export function LocalReferee(props: Props & HostProps) {
   const now = useRef(props); now.current = props;
   const [calibration] = useState(loadCalibration);
   const video = useRef<HTMLVideoElement>(null), view = useRef<HTMLCanvasElement>(null);
   const eye = useRef<Eye | null>(null), count = useRef(0), waiting = useRef(false), absorb = useRef(false), dirty = useRef(true);
+  const looking = useRef(false), renew = useRef(false);
+  const quiet = useRef(false); // nach dem Zurückkehren: schon gezogene Pfeile nicht melden
   const era = useRef(0); // zählt hoch, wenn die Scheibe neu eingelesen wird
   const [status, setStatus] = useState<Status>('start');
   const [error, setError] = useState('');
@@ -68,6 +89,12 @@ export function LocalReferee(props: Props & HostProps) {
   const [tips, setTips] = useState<Pt[]>([]);
   const [more, setMore] = useState(false);
   const [stuck, setStuck] = useState(false);
+
+  /** Weitermachen mit Pfeilen, die vielleicht noch stecken. */
+  const resume = (n: number) => {
+    count.current = n; quiet.current = n > 0; dirty.current = true;
+    waiting.current = n > 0 && !now.current.thrown;
+  };
 
   // Quadratischer Ausschnitt um die Scheibe.
   const box = (() => {
@@ -79,13 +106,16 @@ export function LocalReferee(props: Props & HostProps) {
   })();
 
   // Aufnahme beendet: auf das Ziehen der Pfeile warten. Rückgängig hebt das wieder auf.
-  const before = useRef(props.closed);
+  const before = useRef(props.closed), manualBefore = useRef(props.manual ?? 0);
+  const orders = useRef({ session: props.session, fresh: props.freshCount ?? 0, restart: props.restartCount ?? 0 });
   useEffect(() => {
-    if (props.closed !== before.current) waiting.current = props.closed > before.current && count.current > 0;
+    const more = props.closed > before.current;
+    if (props.closed !== before.current) waiting.current = more && count.current > 0;
     before.current = props.closed; dirty.current = true;
+    // Steckt kein Pfeil (z. B. drei Fehlwürfe), gibt es nichts zu ziehen.
+    if (more && !count.current && !absorb.current && (props.manual ?? 0) === manualBefore.current && props.session === orders.current.session) now.current.onCleared();
     setStatus((s) => (waiting.current ? 'pull' : s === 'pull' ? 'ready' : s));
   }, [props.closed]);
-  const manualBefore = useRef(props.manual ?? 0);
   useEffect(() => {
     if ((props.manual ?? 0) > manualBefore.current) { absorb.current = true; dirty.current = true; }
     manualBefore.current = props.manual ?? 0;
@@ -93,11 +123,15 @@ export function LocalReferee(props: Props & HostProps) {
 
   useEffect(() => {
     if (!calibration || !box) return;
-    let alive = true, busy = true, still = 0, lastLook = 0, trouble = 0;
+    let alive = true, busy = true, loaded = false, still = 0, lastLook = 0, trouble = 0;
     let stream: MediaStream | null = null;
     const motion = new Motion(), full = document.createElement('canvas');
-    const e = (eye.current = new Eye(calibration.toImage, loadLearned()));
-    count.current = 0; waiting.current = false; dirty.current = true;
+    const learned = loadLearned(), key = JSON.stringify([calibration, learned]);
+    const old = props.shots || renew.current ? (discard(), null) : unpark(key);
+    renew.current = false;
+    const e = (eye.current = old?.eye ?? new Eye(calibration.toImage, learned));
+    looking.current = false; absorb.current = false;
+    resume(old?.count ?? 0);
     setError(''); setStatus('start'); setTips([]); setMore(false);
     const fail = (text: string) => { if (alive) setError(text); };
 
@@ -111,13 +145,14 @@ export function LocalReferee(props: Props & HostProps) {
       if (!alive) return;
       setStatus('load');
       try { await e.ready; } catch { return fail('Die Bilderkennung konnte nicht geladen werden. Beim ersten Mal ist eine Internetverbindung nötig.'); }
-      if (alive) { setStatus('empty'); busy = false; }
+      if (alive) { loaded = true; setStatus(waiting.current ? 'pull' : count.current ? 'ready' : 'empty'); busy = false; }
     })();
 
     const look = async () => {
       const v = video.current!;
       if (v.videoWidth !== calibration.width || v.videoHeight !== calibration.height)
-        return fail('Die Kalibrierung passt nicht zu dieser Ausrichtung des Geräts. Drehe es zurück oder richte die Kamera neu ein.');
+        return fail(TURNED);
+      setError((x) => (x === TURNED ? '' : x));
       full.width = v.videoWidth; full.height = v.videoHeight;
       const g = full.getContext('2d', { willReadFrequently: true })!;
       g.drawImage(v, 0, 0);
@@ -125,10 +160,17 @@ export function LocalReferee(props: Props & HostProps) {
       const manual = absorb.current, started = era.current;
       absorb.current = false;
       const p = now.current;
+      looking.current = true;
       const seen = await e.look({ data, width, height }, manual || (p.accept && !waiting.current), manual, !!p.shots);
+      looking.current = false;
       if (!alive || started !== era.current) return;
-      const { look: l } = seen;
-      count.current = seen.count;
+      const { look: l } = seen, silent = quiet.current;
+      count.current = seen.count; quiet.current = false;
+      if (manual) {
+        // Hand im Bild: beim nächsten ruhigen Bild noch einmal versuchen, sonst zählt der Pfeil doppelt.
+        if (l.kind === 'blocked') absorb.current = true;
+        else if (!now.current.thrown) { if (seen.count) waiting.current = true; else if (l.kind === 'same') now.current.onCleared(); }
+      }
       trouble = l.kind === 'blocked' ? trouble + 1 : 0;
       setStuck(trouble >= 2);
       if (l.kind === 'darts') {
@@ -136,7 +178,7 @@ export function LocalReferee(props: Props & HostProps) {
         now.current.onDarts(l.darts.map(toDart), seen.shot);
       } else if (l.kind === 'cleared' || l.kind === 'ready') {
         waiting.current = false; setTips([]); setMore(false); setStatus('ready');
-        if (l.kind === 'cleared') now.current.onCleared();
+        if (l.kind === 'cleared' && !silent) now.current.onCleared();
       } else if (l.kind === 'lost') setStatus('lost');
       else if (l.kind === 'blocked') setStatus(waiting.current ? 'pull' : 'blocked');
       else setStatus(waiting.current ? 'pull' : 'ready');
@@ -156,7 +198,10 @@ export function LocalReferee(props: Props & HostProps) {
       look().catch(() => fail('Die Bilderkennung ist ausgefallen.')).finally(() => { busy = false; lastLook = Date.now(); });
     }, 130);
 
-    return () => { alive = false; clearInterval(tick); stopCamera(stream); e.close(); eye.current = null; };
+    return () => { alive = false; clearInterval(tick); stopCamera(stream); eye.current = null;
+      // Mitten in einer Auswertung ist unklar, was schon gezählt wurde.
+      if (loaded && !looking.current && !renew.current && !now.current.shots) park(e, key, count.current); else e.close();
+    };
   }, [turn]);
 
   // Nach einem Wechsel in eine andere App ist das Kamerabild auf dem iPhone manchmal eingefroren.
@@ -166,20 +211,26 @@ export function LocalReferee(props: Props & HostProps) {
     return () => document.removeEventListener('visibilitychange', wake);
   }, []);
 
+  const again = () => { renew.current = true; setTurn((t) => t + 1); };
   const forget = () => {
-    era.current++; absorb.current = false;
+    era.current++; quiet.current = false; absorb.current = false;
     eye.current?.reset(); count.current = 0; waiting.current = false; dirty.current = true;
     setTips([]); setMore(false); setStuck(false); setStatus((s) => (s === 'start' || s === 'load' ? s : 'empty'));
   };
   const fresh = () => { forget(); now.current.onCleared(); };
 
   // Steuerung durch das andere Gerät. In einem neuen Spiel gelten alte Befehle nicht mehr.
-  const orders = useRef({ session: props.session, fresh: props.freshCount ?? 0, restart: props.restartCount ?? 0 });
+  const left = useRef(Date.now());
   useEffect(() => {
     const old = orders.current, next = (orders.current = { session: props.session, fresh: props.freshCount ?? 0, restart: props.restartCount ?? 0 });
-    if (next.session !== old.session) { forget(); return; }
+    if (next.session !== old.session) {
+      if (!next.session) { left.current = Date.now(); return; }
+      if (looking.current || Date.now() - left.current > KEEP) forget();
+      else { resume(count.current); setStatus((s) => (waiting.current ? 'pull' : s === 'pull' ? 'ready' : s)); }
+      return;
+    }
     if (next.fresh > old.fresh) fresh();
-    if (next.restart > old.restart) setTurn((t) => t + 1);
+    if (next.restart > old.restart) again();
   }, [props.session, props.freshCount, props.restartCount]);
 
   const spots = calibration && box ? tips.map((t) => { const p = apply(calibration.toImage, t); return { x: (p.x - box.x) / box.s, y: (p.y - box.y) / box.s }; }) : [];
@@ -192,7 +243,7 @@ export function LocalReferee(props: Props & HostProps) {
     </div>
   );
   return (
-    <RefView view={{ status, error, stuck, more, spots }} accept={props.accept} idle={props.accepting} onFresh={fresh} onRestart={() => setTurn(turn + 1)} onSetup={props.onSetup}
+    <RefView view={{ status, error, stuck, more, spots }} accept={props.accept} idle={props.accepting} onFresh={fresh} onRestart={again} onSetup={props.onSetup}
       picture={<><video ref={video} playsInline muted autoPlay aria-hidden="true" /><canvas ref={view} width={VIEW} height={VIEW} role="img" aria-label="Kamerabild der Scheibe" /></>}>
       {props.children}
     </RefView>
@@ -247,10 +298,10 @@ function RemoteReferee(props: Props) {
   const last = useRef('');
 
   // Immer den vollständigen Wunsch schicken: So ist nach einem Abriss sofort wieder alles gleich.
-  const want = { mount, accept: props.accept, closed: props.closed, manual: props.manual ?? 0, fresh, restart, seen };
+  const want = { mount, accept: props.accept, closed: props.closed, thrown: props.thrown, manual: props.manual ?? 0, fresh, restart, seen };
   const wanted = useRef(want); wanted.current = want;
   const tell = () => link?.send({ t: 'want', want: wanted.current });
-  useEffect(() => { tell(); }, [props.accept, props.closed, props.manual, fresh, restart, seen, state]);
+  useEffect(() => { tell(); }, [props.accept, props.closed, props.thrown, props.manual, fresh, restart, seen, state]);
 
   useEffect(() => {
     if (!link) return;

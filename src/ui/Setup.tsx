@@ -45,6 +45,8 @@ export function SetupScreen({ initial, running, onStart, onBack }: Props) {
     return () => { live = false; };
   }, [adapts, names]);
   const set = (c: Partial<Config>) => setConfig({ ...config, ...c });
+  // Gleiche Namen würden in der Statistik zusammengezählt.
+  const freeName = () => { let n = players.length + 1; while (players.some((p) => p.name.trim() === `Spieler ${n}`)) n++; return `Spieler ${n}`; };
   const start = () => onStart({ config, players: players.map((p, i) => ({ ...p, name: p.name.trim() || `Spieler ${i + 1}` })) });
   return (
     <main class="page">
@@ -74,7 +76,7 @@ export function SetupScreen({ initial, running, onStart, onBack }: Props) {
             </div>
           ))}
           {players.length < 6 && <div class="row">
-            <button type="button" onClick={() => setPlayers([...players, { name: `Spieler ${players.length + 1}` }])}>Spieler hinzufügen</button>
+            <button type="button" onClick={() => setPlayers([...players, { name: freeName() }])}>Spieler hinzufügen</button>
             <button type="button" onClick={() => setPlayers([...players, { name: 'Computer', level: 0 }])}>Computer hinzufügen</button>
           </div>}
           {adapts && <p class="hint">{strength === null ? `Der Computer kennt dich noch nicht. Er beginnt mit Ø ${START_AVERAGE} und passt sich nach jedem Leg an.`

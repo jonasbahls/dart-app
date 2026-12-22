@@ -157,7 +157,7 @@ export function GameScreen({ game, settings, onGame, onSettings, onHome, onRemat
           <p class={`way${way ? '' : ' none'}`}>
             {over ? `Average ${num(s.stats[shown].average)}`
               : way ? way.map((f, i) => <span key={i} class={i ? '' : 'next'}>{label(f)}</span>)
-              : rest <= maxFinish(config.out)
+              : !checking && rest <= maxFinish(config.out)
                 ? `Kein Finish mit ${s.dartsLeft === 1 ? '1 Pfeil' : `${s.dartsLeft} Pfeilen`}` : ' '}
           </p>
         </div>

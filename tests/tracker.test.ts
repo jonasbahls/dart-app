@@ -78,6 +78,15 @@ describe('Pfeilerkennung', () => {
     expect(t.look(picture([], { seed: 8 }), false).kind).toBe('cleared');
     expect(t.count).toBe(0);
   }, 30000);
+  it('zählt einen von Hand eingetragenen Pfeil nicht noch einmal', () => {
+    const t = new Tracker(cv, truth);
+    t.look(picture([]));
+    expect(t.look(picture([A], { hand: true, seed: 2 }), true, true).kind).toBe('blocked');
+    expect(t.look(picture([A], { seed: 3 }), true, true).kind).toBe('same');
+    expect(t.count).toBe(1);
+    expect(t.look(picture([A], { seed: 4 })).kind).toBe('same');
+    expect(fields(t.look(picture([A, B], { seed: 5 })))).toEqual([label(fieldAt(B.x, B.y))]);
+  }, 30000);
   it('fragt nach, wenn die Spitze am Draht steckt', () => {
     const t = new Tracker(cv, truth), a = (9 * Math.PI) / 180, p = { x: 130 * Math.sin(a), y: -130 * Math.cos(a) };
     t.look(picture([]));
