@@ -20,9 +20,10 @@ Die angezeigte Adresse (`http://localhost:5173`) öffnen. Tests: `npm test`.
 
 ## Aufbau
 - `src/core`: Spiellogik (Felder, Finish-Wege, Spielstand, Ansagetexte), ohne Oberfläche
+- `src/vision`: Bildverarbeitung (Kalibrierung, Entzerrung), ohne Oberfläche
 - `src/ui`: Oberfläche
 - `src/services`: Speichern, Sprachausgabe, Bildschirm wach halten
 - `tests`: automatische Tests
 
 ## Stand
-Etappe 2 von 5: Spiel mit manueller Eingabe, Training und Computergegner.
+Etappe 3 von 5: Spiel mit manueller Eingabe, Training, Computergegner und Kamera-Kalibrierung.

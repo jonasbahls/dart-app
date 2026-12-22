@@ -4,6 +4,7 @@ import { Game, newGame, replay } from '../core/game';
 import { newTraining, replayTraining, Training, trainingAnnouncement, TrainingOptions } from '../core/training';
 import * as store from '../services/storage';
 import { speak, stopSpeech, unlockSpeech } from '../services/speech';
+import { CameraScreen } from './Camera';
 import { GameScreen } from './GameScreen';
 import { Home } from './Home';
 import { SettingsScreen } from './SettingsScreen';
@@ -11,7 +12,7 @@ import { SetupScreen } from './Setup';
 import { TrainingScreen, TrainingSetup } from './Training';
 
 export function App() {
-  const [screen, setScreen] = useState<'home' | 'setup' | 'game' | 'settings' | 'training' | 'trainingSetup'>('home');
+  const [screen, setScreen] = useState<'home' | 'setup' | 'game' | 'settings' | 'training' | 'trainingSetup' | 'camera'>('home');
   const [game, setGame] = useState<Game | null>(store.loadGame);
   const [training, setTraining] = useState<Training | null>(store.loadTraining);
   const [settings, setSettings] = useState(store.loadSettings);
@@ -69,6 +70,7 @@ export function App() {
       {screen === 'game' && game && <GameScreen key={game.id} game={game} settings={settings} onGame={update} onSettings={changeSettings}
         onHome={() => setScreen('home')}
         onRematch={() => start({ config: game.config, players: [...game.players.slice(1), game.players[0]].map(({ name, level }) => ({ name, level })) })} />}
+      {screen === 'camera' && <CameraScreen onBack={() => setScreen('home')} />}
       {screen === 'trainingSetup' && <TrainingSetup onStart={startTraining} onBack={() => setScreen('home')} />}
       {screen === 'training' && training && <TrainingScreen key={training.id} training={training} settings={settings}
         onTraining={updateTraining} onSettings={changeSettings} onHome={() => setScreen('home')} onAgain={() => startTraining(training.options)} />}

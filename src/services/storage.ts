@@ -44,6 +44,17 @@ export const loadTraining = (): Training | null => {
 };
 export const saveTraining = (t: Training) => write('dart.training', t);
 
+export interface Calibration {
+  /** Bildgröße, für die sie gilt. Nach dem Drehen des Geräts passt sie nicht mehr. */
+  width: number; height: number;
+  toImage: number[]; error: number; lens: string; savedAt: number;
+}
+export const loadCalibration = (): Calibration | null => {
+  const c = read<Calibration>('dart.calibration');
+  return c && Array.isArray(c.toImage) && c.toImage.length === 9 ? c : null;
+};
+export const saveCalibration = (c: Calibration) => write('dart.calibration', c);
+
 // Beendete Spiele liegen in IndexedDB, dort ist mehr Platz. Grundlage für die spätere Statistik.
 const db = (): Promise<IDBDatabase> => new Promise((ok, fail) => {
   const req = indexedDB.open('dart', 2);
