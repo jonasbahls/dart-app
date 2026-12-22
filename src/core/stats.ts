@@ -1,6 +1,6 @@
 import { Field, label, points, sameField } from './board';
 import { Dart, Game, replay } from './game';
-import { KINDS, replayTraining, Training } from './training';
+import { Kind, KINDS, replayTraining, Training } from './training';
 
 /** Ein Spiel oder Training aus Sicht eines Spielers. */
 export interface Entry {
@@ -13,6 +13,9 @@ export interface Entry {
   highFinish: number; bestLeg: number;
   /** null: Training, Einzelspiel oder nicht beendet. */
   won: boolean | null; finished: boolean;
+  /** Beste Aufnahme. */
+  best: number;
+  training?: Kind;
   /** Gegen den Computer gespielt, der sich anpasst. */
   adaptive?: boolean;
   /** Alle gewerteten Pfeile, auch ohne bekannten Trefferpunkt. */
@@ -43,7 +46,7 @@ function gameEntries(g: Game, name: string): Entry[] {
       s100: t.s100, s140: t.s140, s180: t.s180,
       doubleHits: t.doubleHits, doubleAttempts: t.doubleAttempts, highFinish: t.highFinish,
       bestLeg: g.config.start === 501 ? t.bestLeg : 0,
-      won: s.winner === null || !others.length ? null : s.winner === i, finished: s.winner !== null, adaptive: g.players.some((o) => o.level === 0),
+      won: s.winner === null || !others.length ? null : s.winner === i, finished: s.winner !== null, best: t.best, adaptive: g.players.some((o) => o.level === 0),
       throws: s.visits.filter((v) => v.player === i).flatMap((v) => g.visits[v.index].slice(0, v.used)).filter((d): d is Dart => !!d),
     }];
   });
@@ -58,7 +61,7 @@ function trainingEntry(t: Training): Entry | null {
     scored: free ? { points: s.points, darts: s.darts } : null,
     s100: free ? s.s100 : 0, s140: free ? s.s140 : 0, s180: free ? s.s180 : 0,
     doubleHits: doubles ? s.hits : 0, doubleAttempts: doubles ? s.darts : 0,
-    highFinish: 0, bestLeg: 0, won: null, finished: s.done,
+    highFinish: 0, bestLeg: 0, won: null, finished: s.done, best: s.best, training: t.kind,
     throws: s.visits.flatMap((v) => t.visits[v.index].slice(0, v.used)).filter((d): d is Dart => !!d),
   };
 }

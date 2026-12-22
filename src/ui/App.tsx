@@ -11,6 +11,7 @@ import { Home } from './Home';
 import { SettingsScreen } from './SettingsScreen';
 import { SetupScreen } from './Setup';
 import { TrainingScreen, TrainingSetup } from './Training';
+import { AwardsScreen } from './Awards';
 import { PlanScreen } from './Plan';
 import { StatsScreen } from './Stats';
 import { TestMode } from './TestMode';
@@ -24,7 +25,7 @@ const doubtText = (visits: Visit[]) => {
 };
 
 export function App() {
-  const [screen, setScreen] = useState<'home' | 'setup' | 'game' | 'settings' | 'training' | 'trainingSetup' | 'camera' | 'test' | 'devices' | 'host' | 'stats' | 'plan'>(() => (isHost() ? 'host' : 'home'));
+  const [screen, setScreen] = useState<'home' | 'setup' | 'game' | 'settings' | 'training' | 'trainingSetup' | 'camera' | 'test' | 'devices' | 'host' | 'stats' | 'plan' | 'awards'>(() => (isHost() ? 'host' : 'home'));
   const [back, setBack] = useState<'home' | 'game' | 'training' | 'test' | 'host'>('home');
   const toCamera = (from: typeof back) => () => { setBack(from); setScreen('camera'); };
   const [game, setGame] = useState<Game | null>(store.loadGame);
@@ -32,6 +33,18 @@ export function App() {
   const [settings, setSettings] = useState(store.loadSettings);
   const [unsaved, setUnsaved] = useState(false);
 
+  const [news, setNews] = useState<string[]>([]);
+  useEffect(() => {
+    if (!news.length) return;
+    const t = setTimeout(() => setNews([]), 4000 + 2500 * news.length);
+    return () => clearTimeout(t);
+  }, [news]);
+  /** Erst speichern, dann nach neuen Erfolgen sehen. */
+  const celebrate = (saved: Promise<unknown>, names: string[]) => {
+    saved.then(() => store.newAwards(names).then((n) => { if (n.length) setNews(n); }, () => {}), () => setUnsaved(true));
+  };
+  // Bisher Erreichtes merken, damit später nur Neues gemeldet wird.
+  useEffect(() => { store.newAwards([store.mainPlayer()]).catch(() => {}); }, []);
   useEffect(() => { if (!isHost()) cameraLink(); }, []);
   useEffect(() => {
     document.addEventListener('click', unlockSpeech, { once: true, capture: true });
@@ -44,7 +57,10 @@ export function App() {
     const state = replay(g);
     const after = state.winner !== null;
     keep(g);
-    if (after) store.archiveGame(g).catch(() => setUnsaved(true));
+    if (after) {
+      const saved = store.archiveGame(g);
+      if (before) saved.catch(() => setUnsaved(true)); else celebrate(saved, g.players.filter((p) => p.level === undefined).map((p) => p.name));
+    }
     else if (before) store.unarchiveGame(g.id).catch(() => setUnsaved(true));
     // Würfe des Computers sollen die laufende Ansage nicht abschneiden.
     if (g.visits.at(-1)?.at(-1)?.source !== 'bot') stopSpeech();
@@ -53,6 +69,8 @@ export function App() {
   };
 
   const start = async (s: store.Setup) => {
+    // Bittet den Browser, die Spiele nicht von selbst zu löschen.
+    navigator.storage?.persist?.().catch(() => {});
     store.saveSetup(s);
     // Ein abgebrochenes Spiel bleibt für die Statistik erhalten.
     if (game) { const old = replay(game); if (old.winner === null && old.visits.some((v) => game.players[v.player].level === undefined)) store.archiveGame(game).catch(() => setUnsaved(true)); }
@@ -68,7 +86,9 @@ export function App() {
   const updateTraining = (t: Training, cause: 'dart' | 'fix') => {
     setTraining(t);
     setUnsaved(!store.saveTraining(t));
-    store.archiveTraining(t).catch(() => setUnsaved(true));
+    const saved = store.archiveTraining(t);
+    if (replayTraining(t).done && !(training && replayTraining(training).done)) celebrate(saved, [t.player ?? store.mainPlayer()]);
+    else saved.catch(() => setUnsaved(true));
     stopSpeech();
     const text = doubtText(t.visits) ?? (cause === 'dart' ? trainingAnnouncement(t, replayTraining(t)) : null);
     if (text) speak(text, settings);
@@ -86,14 +106,16 @@ export function App() {
   return (
     <>
       {unsaved && <p class="alert" role="alert">Der Spielstand kann gerade nicht gespeichert werden. Prüfe den freien Speicher und ob du im privaten Modus surfst.</p>}
+      {news.length > 0 && <div class="news" role="status" onClick={() => setNews([])}>{news.slice(0, 3).map((n) => <p key={n}>{n}</p>)}{news.length > 3 && <p>und {news.length - 3} weitere</p>}</div>}
       {screen === 'home' && <Home game={game} training={training} go={(s) => (s === 'camera' ? toCamera('home')() : setScreen(s))} />}
       {screen === 'setup' && <SetupScreen initial={store.loadSetup()} onStart={start} onBack={() => setScreen('home')}
         running={!!game && game.visits.length > 0 && replay(game).winner === null} />}
-      {screen === 'settings' && <SettingsScreen settings={settings} onChange={changeSettings} onBack={() => setScreen('home')} />}
+      {screen === 'settings' && <SettingsScreen settings={settings} onChange={changeSettings} onRestored={() => setSettings(store.loadSettings())} onBack={() => setScreen('home')} />}
       {screen === 'game' && game && <GameScreen key={game.id} game={game} settings={settings} onGame={update} onSettings={changeSettings}
         onHome={() => setScreen('home')} onCamera={toCamera('game')}
         onRematch={() => start({ config: game.config, players: [...game.players.slice(1), game.players[0]].map(({ name, level }) => ({ name, level })) })} />}
       {screen === 'camera' && <CameraScreen onBack={() => setScreen(back)} onTest={() => setScreen('test')} />}
+      {screen === 'awards' && <AwardsScreen game={game} onBack={() => setScreen('home')} />}
       {screen === 'plan' && <PlanScreen game={game} onStart={startTraining} onBack={() => setScreen('home')} />}
       {screen === 'stats' && <StatsScreen game={game} onBack={() => setScreen('home')} />}
       {screen === 'devices' && <PairScreen onBack={() => setScreen('home')} onHost={() => setScreen('host')}

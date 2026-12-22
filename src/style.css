@@ -278,3 +278,15 @@ dialog::backdrop { background: #000b; }
 .skills i { display: block; position: relative; height: 14px; background: var(--key); border-radius: 0 4px 4px 0; }
 .skills i b { display: block; height: 100%; background: #8f927f; border-radius: 0 4px 4px 0; } .skills .weak i b { background: var(--amber); }
 .skills i u { position: absolute; left: 50%; top: -4px; bottom: -4px; width: 2px; background: var(--cream); }
+/* Erfolge und Datensicherung */
+.home .pair .wide { grid-column: 1 / -1; }
+.awards { list-style: none; padding: 0; display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); } .awards.tasks { grid-template-columns: 1fr; }
+.awards li { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; align-content: start; align-items: baseline; background: var(--panel); border-left: 4px solid var(--line); border-radius: 8px; padding: 10px 14px; }
+.awards li.done { border-color: var(--amber); } .awards h3 { margin: 0; font-size: 24px; } .awards strong { color: var(--muted); font-weight: 500; } .awards .done strong { color: var(--amber); font-weight: 700; }
+.awards p, .progress { grid-column: 1 / -1; } .awards p { color: var(--muted); }
+.progress { display: block; height: 8px; margin-top: 6px; background: var(--key); border-radius: 0 4px 4px 0; overflow: hidden; } .progress b { display: block; height: 100%; background: var(--amber); }
+.award-group > h3 { margin: 6px 0 8px; color: var(--muted); }
+.news { position: fixed; z-index: 20; left: 50%; top: max(12px, env(safe-area-inset-top)); transform: translateX(-50%); width: min(92vw, 560px); background: var(--amber); color: #11130f; border-radius: 10px; padding: 12px 18px; font-size: 24px; font-weight: 700; text-align: center; }
+.backup { border: 0; padding: 0; display: grid; gap: 10px; }
+.as-button { display: flex; align-items: center; justify-content: center; text-align: center; background: var(--key); border-radius: 8px; min-height: 56px; padding: 8px 14px; cursor: pointer; position: relative; }
+.as-button input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; font-size: 0; } .as-button:focus-within { outline: 3px solid var(--amber); outline-offset: 2px; }

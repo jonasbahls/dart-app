@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'preact/hooks';
 import { germanVoices, onVoices, speak, speechAvailable } from '../services/speech';
 import type { Settings } from '../services/storage';
+import { BackupBox } from './BackupBox';
 import { Choice } from './Setup';
 
-export function SettingsScreen({ settings, onChange, onBack }:
-  { settings: Settings; onChange: (s: Settings) => void; onBack: () => void }) {
+export function SettingsScreen({ settings, onChange, onRestored, onBack }:
+  { settings: Settings; onChange: (s: Settings) => void; onRestored: () => void; onBack: () => void }) {
   const [voices, setVoices] = useState(germanVoices);
   useEffect(() => onVoices(() => setVoices(germanVoices())), []);
   const set = (s: Partial<Settings>) => onChange({ ...settings, ...s });
@@ -32,6 +33,7 @@ export function SettingsScreen({ settings, onChange, onBack }:
             <option value={25}>Bull</option>
           </select>
         </label>
+        <BackupBox onRestored={onRestored} />
       </div>
     </main>
   );

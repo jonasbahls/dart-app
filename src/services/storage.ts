@@ -1,5 +1,6 @@
 import type { Config, Game, NewPlayer } from '../core/game';
 import { opponentAverage } from '../core/adapt';
+import { reached } from '../core/awards';
 import type { Unit } from '../core/analysis';
 import { entriesOf } from '../core/stats';
 import type { Training } from '../core/training';
@@ -121,4 +122,19 @@ export async function estimateOpponent(names: string[]): Promise<number | null> 
   const [games, trainings] = await Promise.all([loadGames(), loadTrainings()]), main = mainPlayer();
   const all = names.map((n) => opponentAverage(entriesOf(games, trainings, n, main))).filter((a) => a !== null);
   return all.length ? all.reduce((a, b) => a + b, 0) / all.length : null;
+}
+
+/** Texte zu allem, was seit dem letzten Aufruf neu geschafft wurde. */
+export async function newAwards(names: string[]): Promise<string[]> {
+  const [games, trainings] = await Promise.all([loadGames(), loadTrainings()]), main = mainPlayer();
+  const seen = read<Record<string, string[]>>('dart.awards') ?? {}, out: string[] = [];
+  for (const name of new Set(names)) {
+    const all = reached(entriesOf(games, trainings, name, main), Date.now()), old = seen[name];
+    // Beim ersten Mal nur merken, sonst käme alles Frühere auf einmal.
+    if (old || games.length + trainings.length <= 1)
+      for (const [k, text] of all) if (!old?.includes(k)) out.push(names.length > 1 ? `${name}: ${text}` : text);
+    seen[name] = [...all.keys()];
+  }
+  write('dart.awards', seen);
+  return out;
 }

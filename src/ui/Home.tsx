@@ -2,7 +2,7 @@ import type { Game } from '../core/game';
 import { replay } from '../core/game';
 import { KINDS, replayTraining, Training } from '../core/training';
 
-interface Props { game: Game | null; training: Training | null; go: (s: 'setup' | 'game' | 'settings' | 'training' | 'trainingSetup' | 'camera' | 'devices' | 'stats' | 'plan') => void }
+interface Props { game: Game | null; training: Training | null; go: (s: 'setup' | 'game' | 'settings' | 'training' | 'trainingSetup' | 'camera' | 'devices' | 'stats' | 'plan' | 'awards') => void }
 
 export function Home({ game, training, go }: Props) {
   const state = game && replay(game);
@@ -26,9 +26,10 @@ export function Home({ game, training, go }: Props) {
           <button class="big" onClick={() => go('trainingSetup')}>Training</button>
           <button class="big" onClick={() => go('plan')}>Trainingsplan</button>
           <button class="big" onClick={() => go('stats')}>Statistik</button>
+          <button class="big" onClick={() => go('awards')}>Erfolge</button>
           <button class="big" onClick={() => go('camera')}>Kamera einrichten</button>
           <button class="big" onClick={() => go('devices')}>Zweites Gerät</button>
-          <button class="big" onClick={() => go('settings')}>Einstellungen</button>
+          <button class="big wide" onClick={() => go('settings')}>Einstellungen</button>
         </div>
       </nav>
     </main>
