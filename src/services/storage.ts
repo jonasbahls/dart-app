@@ -14,8 +14,10 @@ export interface Settings {
   favourite: number; // Lieblingsdoppel, 0 = keins, 25 = Bull
   input: 'keys' | 'board' | 'camera';
   botPause: number; // Sekunden zwischen den Würfen des Computers
+  /** Wann der Computer nach einem Menschen anfängt: von selbst oder erst nach dem Antippen. */
+  botStart: 'auto' | 'tap';
 }
-export const DEFAULT_SETTINGS: Settings = { speech: true, voice: '', rate: 1, favourite: 0, input: 'keys', botPause: 1.3 };
+export const DEFAULT_SETTINGS: Settings = { speech: true, voice: '', rate: 1, favourite: 0, input: 'keys', botPause: 1.3, botStart: 'auto' };
 
 export interface Setup { config: Config; players: NewPlayer[] }
 export const DEFAULT_SETUP: Setup = {

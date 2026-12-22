@@ -32,6 +32,7 @@ export async function importBackup(file: File): Promise<Restored> {
     // Nur bekannte Werte vom richtigen Typ. Die Stimme gibt es oft nur auf dem alten Gerät.
     const own: Record<string, unknown> = { ...DEFAULT_SETTINGS };
     for (const k of ['speech', 'rate', 'favourite', 'botPause']) if (typeof s[k] === typeof own[k]) own[k] = s[k];
+    if (s.botStart === 'tap') own.botStart = 'tap';
     if (['keys', 'board', 'camera'].includes(s.input as string)) own.input = s.input;
     saveSettings(own as unknown as Settings);
   }

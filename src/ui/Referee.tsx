@@ -206,7 +206,7 @@ function RefView({ view: v, accept, idle, picture, link, onFresh, onRestart, onS
   const text: Record<Status, string> = {
     start: 'Kamera startet …', load: 'Bilderkennung wird geladen …', empty: 'Scheibe frei lassen, ohne Pfeile',
     ready: accept ? 'Bereit, wirf!' : 'Bereit', pull: 'Pfeile ziehen',
-    blocked: v.stuck ? 'Nicht erkannt. Steckt ein Pfeil? Dann von Hand eintragen.' : 'Etwas verdeckt die Scheibe',
+    blocked: v.stuck && accept ? 'Nicht erkannt. Steckt ein Pfeil? Dann von Hand eintragen.' : 'Etwas verdeckt die Scheibe',
     lost: 'Die Scheibe ist nicht an der gespeicherten Stelle.',
   };
   const bad = link || v.error;

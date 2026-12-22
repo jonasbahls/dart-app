@@ -212,15 +212,32 @@ export function undo<T extends { visits: Visit[]; undo: UndoStep[] }>(game: T): 
   return { ...game, visits, undo: rest };
 }
 
-/** Nimmt auch die Würfe des Computers zurück, bis wieder ein Mensch dran ist. */
+/**
+ * Rückgängig im Spiel gegen den Computer. Hat er schon geworfen, verschwinden nur seine
+ * Würfe, und die letzte Aufnahme des Menschen steht wieder vollständig da.
+ */
 export function undoToHuman(game: Game): Game {
-  let g = game;
-  while (g.undo.length) {
-    const step = g.undo[g.undo.length - 1];
-    g = undo(g);
-    if (step !== 'dart' || g.players[replay(g).current].level === undefined) break;
+  const infos = replay(game).visits, bot = (i: number) => game.players[infos[i].player].level !== undefined;
+  let keep = infos.length;
+  while (keep > 0 && bot(keep - 1)) keep--;
+  if (keep === infos.length || keep === 0) return undo(game);
+  let drop = game.visits.slice(keep).reduce((n, v) => n + v.length, 0);
+  const steps: UndoStep[] = [];
+  for (const step of [...game.undo].reverse()) {
+    if (step === 'dart') { if (drop > 0) drop--; else steps.unshift(step); }
+    // Frühere Korrekturen bleiben, aber ohne die entfernten Würfe.
+    else steps.unshift(drop > 0 ? { visits: step.visits.slice(0, keep) } : step);
   }
-  return g;
+  return { ...game, visits: game.visits.slice(0, keep), undo: steps };
+}
+
+/** Löscht den zuletzt geworfenen Pfeil. Rückgängig holt ihn zurück. */
+export function dropDart(game: Game): Game {
+  const last = game.visits[game.visits.length - 1];
+  if (!last) return game;
+  const visits = game.visits.slice(0, -1);
+  if (last.length > 1) visits.push(last.slice(0, -1));
+  return { ...game, visits, undo: pushUndo(game, { visits: game.visits }) };
 }
 
 export interface EditResult {

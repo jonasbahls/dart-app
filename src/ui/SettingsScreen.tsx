@@ -25,6 +25,7 @@ export function SettingsScreen({ settings, onChange, onRestored, onBack }:
           <button disabled={!settings.speech || !speechAvailable()} onClick={() => speak('Einhundertachtzig! Rest 121.', settings)}>Ansage testen</button>
           {!speechAvailable() && <p>Dieser Browser hat keine Sprachausgabe.</p>}
         </div>
+        <Choice label="Computer fängt an" value={settings.botStart} options={[['auto', 'Von selbst'], ['tap', 'Wenn ich tippe']]} onChange={(botStart) => set({ botStart })} />
         <Choice label="Wurftempo des Computers" value={settings.botPause} options={[[2.2, 'Langsam'], [1.3, 'Normal'], [0.6, 'Schnell']]} onChange={(botPause) => set({ botPause })} />
         <label class="field">Lieblingsdoppel
           <select value={settings.favourite} onChange={(e) => set({ favourite: Number(e.currentTarget.value) })}>

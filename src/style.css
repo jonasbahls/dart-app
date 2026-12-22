@@ -293,3 +293,12 @@ dialog::backdrop { background: #000b; }
 /* Lernen aus Testwürfen */
 .learn { display: grid; gap: 10px; } .learn h2 { font-size: 28px; }
 .learn thead th { color: var(--muted); font-weight: 500; } .learn thead th:not(:first-child), .learn td { text-align: right; }
+/* Mensch gegen Computer: jeder hat seine eigene Zeile */
+.duel { display: grid; gap: 6px; }
+.duel .visit { grid-template-columns: minmax(82px, 1fr) repeat(3, minmax(0, 1fr)) .9fr; align-items: center; padding: 5px 6px; border: 2px solid transparent; border-radius: 10px; }
+.duel .visit.active { background: var(--panel); border-color: var(--line); } .duel .visit.confirm { border-color: var(--amber); }
+.duel .visit:not(.active) { opacity: .75; }
+.duel .slot { min-height: clamp(42px, 10cqh, 80px); font-size: clamp(24px, 7cqh, 48px); background: var(--bg); } .duel .sum { font-size: clamp(26px, 8cqh, 56px); }
+.whose { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; line-height: 1.05; } .whose b { display: block; font-size: 17px; color: var(--amber); } .bust .whose b { color: #ff7a69; }
+.handover { display: grid; gap: 10px; align-content: center; text-align: center; font-size: clamp(20px, 2.6dvh, 28px); } .handover .big { font-size: clamp(26px, 3.6dvh, 38px); } .handover h2 { font-size: clamp(28px, 4.5dvh, 44px); }
+.handover .wait { align-items: center; } .handover .wait p { flex: 2; } 
