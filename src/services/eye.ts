@@ -1,6 +1,7 @@
 import cvUrl from '@techstark/opencv-js/dist/opencv.js?url';
 import type { Frame } from '../vision/calibration';
 import type { Mat } from '../vision/homography';
+import type { Learned } from '../vision/learn';
 import type { Detected } from '../vision/tracker';
 import type { Ask, Seen, Shot } from '../vision/worker';
 
@@ -11,14 +12,14 @@ export class Eye {
   private id = 0;
   readonly ready: Promise<unknown>;
 
-  constructor(toImage: Mat | null) {
+  constructor(toImage: Mat | null, learned: Learned | null = null) {
     this.worker.onmessage = (e: MessageEvent<{ id: number; value?: unknown; error?: string }>) => {
       const w = this.open.get(e.data.id);
       this.open.delete(e.data.id);
       if (e.data.error !== undefined) w?.fail(new Error(e.data.error)); else w?.ok(e.data.value as never);
     };
     this.worker.onerror = (e) => { for (const w of this.open.values()) w.fail(new Error(e.message || 'Hintergrundprozess')); this.open.clear(); };
-    this.ready = this.ask({ type: 'init', url: new URL(cvUrl, location.href).href, toImage });
+    this.ready = this.ask({ type: 'init', url: new URL(cvUrl, location.href).href, toImage, learned });
   }
   private ask<T>(ask: Ask, move: Transferable[] = []): Promise<T> {
     const id = ++this.id;
@@ -28,6 +29,7 @@ export class Eye {
     return this.ask({ type: 'look', frame, accept, absorb, shot }, [frame.data.buffer]);
   }
   reset() { return this.ask<null>({ type: 'reset' }); }
-  recheck(shot: Shot) { return this.ask<Detected | null>({ type: 'recheck', shot }); }
+  /** `raw`: ohne gelernten Ausgleich. */
+  recheck(shot: Shot, raw = false) { return this.ask<Detected | null>({ type: 'recheck', shot, raw }); }
   close() { this.worker.terminate(); this.open.clear(); }
 }

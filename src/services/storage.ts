@@ -6,6 +6,7 @@ import { entriesOf } from '../core/stats';
 import type { Training } from '../core/training';
 import type { Dart } from '../core/game';
 import type { Field } from '../core/board';
+import type { Learned } from '../vision/learn';
 import type { Shot } from '../vision/worker';
 
 export interface Settings {
@@ -69,6 +70,13 @@ export const loadCalibration = (): Calibration | null => {
   return c && Array.isArray(c.toImage) && c.toImage.length === 9 ? c : null;
 };
 export const saveCalibration = (c: Calibration) => write('dart.calibration', c);
+
+/** Aus Testwürfen gelernter Ausgleich der Kamera. */
+export const loadLearned = (): Learned | null => {
+  const l = read<Learned>('dart.learned');
+  return l && [l.along, l.across, l.spread, l.pose?.distance].every(Number.isFinite) ? l : null;
+};
+export const saveLearned = (l: Learned | null) => write('dart.learned', l);
 
 // Beendete Spiele liegen in IndexedDB, dort ist mehr Platz. Grundlage für die spätere Statistik.
 const db = (): Promise<IDBDatabase> => new Promise((ok, fail) => {

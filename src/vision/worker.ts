@@ -3,19 +3,20 @@ import type { Frame } from './calibration';
 import { CV, RADIUS, SIZE } from './detect';
 import type { Mat } from './homography';
 import type { Pose } from './pose';
+import type { Learned } from './learn';
 import { Detected, findDarts, Look, toImg, Tracker } from './tracker';
 
 /** Gespeicherter Wurf: Draufsicht davor und danach. */
 export interface Shot { before: Blob; after: Blob; pose: Pose }
 export type Ask =
-  | { type: 'init'; url: string; toImage: Mat | null }
+  | { type: 'init'; url: string; toImage: Mat | null; learned: Learned | null }
   | { type: 'look'; frame: Frame; accept: boolean; absorb: boolean; shot: boolean }
   | { type: 'reset' }
-  | { type: 'recheck'; shot: Shot };
+  | { type: 'recheck'; shot: Shot; raw: boolean };
 export interface Seen { look: Look; count: number; shot?: Shot }
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
-let cv: CV, tracker: Tracker | null = null;
+let cv: CV, tracker: Tracker | null = null, learned: Learned | null = null;
 
 async function load(url: string) {
   const r = await fetch(url);
@@ -39,11 +40,11 @@ async function fromBlob(b: Blob): Promise<CV> {
 }
 
 async function answer(q: Ask): Promise<unknown> {
-  if (q.type === 'init') { await load(q.url); tracker = q.toImage && new Tracker(cv, q.toImage); return RADIUS; }
+  if (q.type === 'init') { await load(q.url); learned = q.learned; tracker = q.toImage && new Tracker(cv, q.toImage, learned); return RADIUS; }
   if (q.type === 'reset') { tracker?.reset(); return null; }
   if (q.type === 'recheck') {
     const a = await fromBlob(q.shot.before), b = await fromBlob(q.shot.after);
-    const { darts } = findDarts(cv, a, b, q.shot.pose, 1);
+    const { darts } = findDarts(cv, a, b, q.shot.pose, 1, q.raw ? null : learned);
     a.delete(); b.delete();
     return darts[0] ?? null satisfies Detected | null;
   }

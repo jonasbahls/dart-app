@@ -1,6 +1,7 @@
 import { follow, Frame, rectify } from './calibration';
 import { blobs, Change, CV, difference, findDart, Found, Guess, guesses, Img, RADIUS, SCALE, SIZE } from './detect';
 import { apply, invert, Mat } from './homography';
+import { Fix, Learned, NONE, samePlace, shift, SURE } from './learn';
 import { cameraPose, Pose } from './pose';
 
 export interface Detected { found: Found; guesses: Guess[]; sure: boolean }
@@ -15,8 +16,6 @@ export type Look =
   | { kind: 'blocked' }                     // etwas verdeckt die Scheibe
   | { kind: 'lost' };                       // Scheibe nicht am erwarteten Platz
 
-/** Ab dieser Wahrscheinlichkeit wird nicht nachgefragt. */
-export const SURE = 0.9;
 const NOTICE = 250;   // so viel geänderte Fläche (Pixel) ist mehr als Rauschen
 const EMPTY = 900;    // höchstens so viel Abweichung hat die Scheibe ohne Pfeile
 const REST = 700;     // so viel Änderung neben einem gefundenen Pfeil kann ein zweiter sein
@@ -29,8 +28,8 @@ export function toImg(cv: CV, rgba: Uint8ClampedArray): Img {
   return img;
 }
 
-export const judge = (found: Found): Detected => {
-  const g = guesses(found);
+export const judge = (raw: Found, fix: Fix = NONE): Detected => {
+  const found = shift(raw, fix), g = guesses(found, fix.spread);
   return { found, guesses: g, sure: g[0].p >= SURE };
 };
 
@@ -48,15 +47,16 @@ function without(change: Change, f: Found): Change {
 }
 
 /** Findet einen oder mehrere neue Pfeile zwischen zwei Draufsichten. */
-export function findDarts(cv: CV, before: Img, after: Img, pose: Pose, max = 3): { darts: Detected[]; more: boolean } {
+export function findDarts(cv: CV, before: Img, after: Img, pose: Pose, max = 3, learned: Learned | null = null): { darts: Detected[]; more: boolean } {
   let change = difference(cv, before, after), parts = blobs(cv, change.map);
+  const fix = learned && samePlace(learned.pose, pose) ? learned : NONE;
   const darts: Detected[] = [], strong = parts.reduce((s, b) => s + b.strong, 0);
   if (strong > HUGE) return { darts, more: false };
   while (darts.length < max && parts.length && parts[0].solid >= (darts.length ? REST : NOTICE)) {
     const found = findDart(change, parts, pose);
     // Reste von Flights sehen manchmal wie ein weiterer Pfeil aus, dann aber neben der Scheibe.
     if (!found || (darts.length && Math.hypot(found.tip.x, found.tip.y) > 175)) break;
-    const d = judge(found);
+    const d = judge(found, fix);
     // Zwei Pfeile auf einmal sind schwerer zu trennen: den zweiten immer bestätigen lassen.
     darts.push(darts.length ? { ...d, sure: false } : d);
     change = without(change, found);
@@ -74,7 +74,7 @@ export class Tracker {
   private empty: Img | null = null;
   private ref: Img | null = null;
 
-  constructor(private cv: CV, private toImage: Mat) {}
+  constructor(private cv: CV, private toImage: Mat, private learned: Learned | null = null) {}
 
   reset() { this.drop(); this.count = 0; }
 
@@ -128,7 +128,7 @@ export class Tracker {
       if (is < 0.4 * was) { this.keep(now, this.empty); return { kind: 'removed' }; }
     }
     if (strong > HUGE) { now.delete(); return { kind: 'blocked' }; }
-    const { darts, more } = findDarts(cv, this.ref, now, pose);
+    const { darts, more } = findDarts(cv, this.ref, now, pose, 3, this.learned);
     if (!darts.length || !accept) { now.delete(); return { kind: 'blocked' }; }
     this.count += darts.length;
     this.keep(now, this.empty, { before: this.ref, after: now, pose });

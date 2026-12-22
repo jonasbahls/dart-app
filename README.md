@@ -36,6 +36,6 @@ Ein Gerät filmt, ein anderes zeigt an und steuert (**Zweites Gerät** im Menü,
 Zum Testen mit eigenem Vermittler auf `localhost`: `VITE_PEER=9000 npm run build`.
 
 ## Stand
-Etappe 5 von 5 läuft: Spiel, Training, Computergegner (auch anpassend), Pfeilerkennung, zweites Gerät, Statistik, Heatmap, Trainingsplan, Erfolge und Datensicherung sind fertig. Es fehlt eine bessere Erkennung knapp am Draht.
+Etappe 5 von 5 läuft: Spiel, Training, Computergegner (auch anpassend), Pfeilerkennung, zweites Gerät, Statistik, Heatmap, Trainingsplan, Erfolge und Datensicherung sind fertig. Die Kamera lernt aus bestätigten Testwürfen einen festen Versatz (`src/vision/learn.ts`) und übernimmt ihn nur, wenn er sich in der Kreuzprüfung bewährt.
 
 Die Vergleichswerte der Schwächen-Analyse sind berechnet (`src/core/skill.ts`): Pfeile streuen gleichmäßig um den Zielpunkt, die Streuung folgt aus dem Average. In Simulationen wurde bei 3 bis 5 % der ausgeglichenen Spieler fälschlich eine Schwäche gemeldet.

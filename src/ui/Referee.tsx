@@ -6,7 +6,7 @@ import { openCamera, stopCamera } from '../services/camera';
 import { Eye } from '../services/eye';
 import { Happened, LinkState, NO_VIEW, View } from '../services/link';
 import { cameraLink, pairedCode } from '../services/remote';
-import { loadCalibration } from '../services/storage';
+import { loadCalibration, loadLearned } from '../services/storage';
 import { apply, Pt } from '../vision/homography';
 import { Motion } from '../vision/motion';
 import type { Detected } from '../vision/tracker';
@@ -96,7 +96,7 @@ export function LocalReferee(props: Props & HostProps) {
     let alive = true, busy = true, still = 0, lastLook = 0, trouble = 0;
     let stream: MediaStream | null = null;
     const motion = new Motion(), full = document.createElement('canvas');
-    const e = (eye.current = new Eye(calibration.toImage));
+    const e = (eye.current = new Eye(calibration.toImage, loadLearned()));
     count.current = 0; waiting.current = false; dirty.current = true;
     setError(''); setStatus('start'); setTips([]); setMore(false);
     const fail = (text: string) => { if (alive) setError(text); };

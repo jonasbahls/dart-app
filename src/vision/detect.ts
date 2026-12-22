@@ -260,11 +260,11 @@ export function findDart(change: Change, parts: Blob[], pose: Pose, faint = FAIN
 export interface Guess { field: Field; p: number }
 
 /** Wahrscheinlichkeit der Felder rund um die Spitze, wahrscheinlichstes zuerst. */
-export function guesses(f: Found, spread = 1): Guess[] {
+export function guesses(f: Found, spread = 1, step = 0.25): Guess[] {
   const out: Guess[] = [];
   let total = 0;
   // Entlang der Pfeilachse ist die Spitze unsicherer als quer dazu.
-  for (let a = -2.5; a <= 2.5; a += 0.25) for (let c = -2.5; c <= 2.5; c += 0.25) {
+  for (let a = -2.5; a <= 2.5; a += step) for (let c = -2.5; c <= 2.5; c += step) {
     const w = Math.exp(-(a * a + c * c) / 2), l = a * f.sigma * spread, q = c * f.side * spread;
     const field = fieldAt(f.tip.x + f.dir.x * l - f.dir.y * q, f.tip.y + f.dir.y * l + f.dir.x * q);
     const known = out.find((g) => sameField(g.field, field));
