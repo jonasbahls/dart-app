@@ -2,7 +2,7 @@ import type { Game } from '../core/game';
 import { replay } from '../core/game';
 import { KINDS, replayTraining, Training } from '../core/training';
 
-interface Props { game: Game | null; training: Training | null; go: (s: 'setup' | 'game' | 'settings' | 'training' | 'trainingSetup' | 'camera' | 'devices') => void }
+interface Props { game: Game | null; training: Training | null; go: (s: 'setup' | 'game' | 'settings' | 'training' | 'trainingSetup' | 'camera' | 'devices' | 'stats') => void }
 
 export function Home({ game, training, go }: Props) {
   const state = game && replay(game);
@@ -22,9 +22,12 @@ export function Home({ game, training, go }: Props) {
         {practising && (
           <button class="big" onClick={() => go('training')}>Training fortsetzen<small>{KINDS[training.kind]}</small></button>
         )}
-        <button class="big" onClick={() => go('trainingSetup')}>Training</button>
-        <button class="big" onClick={() => go('camera')}>Kamera einrichten</button>
-        <button class="big" onClick={() => go('devices')}>Zweites Gerät</button>
+        <div class="pair">
+          <button class="big" onClick={() => go('trainingSetup')}>Training</button>
+          <button class="big" onClick={() => go('stats')}>Statistik</button>
+          <button class="big" onClick={() => go('camera')}>Kamera einrichten</button>
+          <button class="big" onClick={() => go('devices')}>Zweites Gerät</button>
+        </div>
         <button class="big" onClick={() => go('settings')}>Einstellungen</button>
       </nav>
     </main>

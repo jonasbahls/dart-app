@@ -22,6 +22,8 @@ export interface Training {
   tasks: number[];
   visits: Visit[]; undo: UndoStep[];
   ended?: boolean;
+  /** Wer trainiert hat. Fehlt bei älteren Trainings. */
+  player?: string;
 }
 
 export const FINISH_RANGES = { easy: [2, 40], medium: [41, 100], hard: [101, 170] } as const;
@@ -42,8 +44,8 @@ function makeTasks(o: TrainingOptions, rng: Rng): number[] {
   }
 }
 
-export const newTraining = (options: TrainingOptions, rng: Rng = Math.random): Training => ({
-  id: newId(), createdAt: Date.now(), kind: options.kind, options, tasks: makeTasks(options, rng), visits: [], undo: [],
+export const newTraining = (options: TrainingOptions, rng: Rng = Math.random, player?: string): Training => ({
+  id: newId(), createdAt: Date.now(), kind: options.kind, options, tasks: makeTasks(options, rng), visits: [], undo: [], ...(player ? { player } : {}),
 });
 
 export interface TrainingVisit { index: number; task: number; used: number; scored: number; hits: number; done: boolean; finished: boolean }

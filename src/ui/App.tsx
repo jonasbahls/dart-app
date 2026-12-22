@@ -11,6 +11,7 @@ import { Home } from './Home';
 import { SettingsScreen } from './SettingsScreen';
 import { SetupScreen } from './Setup';
 import { TrainingScreen, TrainingSetup } from './Training';
+import { StatsScreen } from './Stats';
 import { TestMode } from './TestMode';
 import { HostScreen, PairScreen } from './Devices';
 import { cameraLink, isHost } from '../services/remote';
@@ -22,7 +23,7 @@ const doubtText = (visits: Visit[]) => {
 };
 
 export function App() {
-  const [screen, setScreen] = useState<'home' | 'setup' | 'game' | 'settings' | 'training' | 'trainingSetup' | 'camera' | 'test' | 'devices' | 'host'>(() => (isHost() ? 'host' : 'home'));
+  const [screen, setScreen] = useState<'home' | 'setup' | 'game' | 'settings' | 'training' | 'trainingSetup' | 'camera' | 'test' | 'devices' | 'host' | 'stats'>(() => (isHost() ? 'host' : 'home'));
   const [back, setBack] = useState<'home' | 'game' | 'training' | 'test' | 'host'>('home');
   const toCamera = (from: typeof back) => () => { setBack(from); setScreen('camera'); };
   const [game, setGame] = useState<Game | null>(store.loadGame);
@@ -52,6 +53,8 @@ export function App() {
 
   const start = (s: store.Setup) => {
     store.saveSetup(s);
+    // Ein abgebrochenes Spiel bleibt für die Statistik erhalten.
+    if (game) { const old = replay(game); if (old.winner === null && old.visits.some((v) => game.players[v.player].level === undefined)) store.archiveGame(game).catch(() => setUnsaved(true)); }
     keep(newGame(s.config, s.players));
     setScreen('game');
   };
@@ -64,7 +67,7 @@ export function App() {
     if (text) speak(text, settings);
   };
   const startTraining = (o: TrainingOptions) => {
-    const t = newTraining(o);
+    const t = newTraining(o, Math.random, store.mainPlayer());
     setTraining(t); setUnsaved(!store.saveTraining(t));
     setScreen('training');
   };
@@ -84,6 +87,7 @@ export function App() {
         onHome={() => setScreen('home')} onCamera={toCamera('game')}
         onRematch={() => start({ config: game.config, players: [...game.players.slice(1), game.players[0]].map(({ name, level }) => ({ name, level })) })} />}
       {screen === 'camera' && <CameraScreen onBack={() => setScreen(back)} onTest={() => setScreen('test')} />}
+      {screen === 'stats' && <StatsScreen game={game} onBack={() => setScreen('home')} />}
       {screen === 'devices' && <PairScreen onBack={() => setScreen('home')} onHost={() => setScreen('host')}
         onPaired={() => changeSettings({ ...settings, input: 'camera' })} />}
       {screen === 'host' && <HostScreen onBack={() => setScreen('home')} onCamera={toCamera('host')} />}

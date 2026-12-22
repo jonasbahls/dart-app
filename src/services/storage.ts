@@ -35,6 +35,9 @@ export const loadSetup = (): Setup => {
 };
 export const saveSetup = (s: Setup) => write('dart.setup', s);
 
+/** Der erste Mensch in der Aufstellung. Ihm werden Trainings zugeordnet. */
+export const mainPlayer = (): string => loadSetup().players.find((p) => p.level === undefined)?.name ?? 'Spieler 1';
+
 export const loadGame = (): Game | null => {
   const g = read<Game>('dart.game');
   return g && Array.isArray(g.visits) && Array.isArray(g.undo) && g.players?.length ? g : null;
@@ -92,12 +95,15 @@ export const saveShot = (t: TestShot) => onStore('shots', (s) => {
   keys.onsuccess = () => keys.result.slice(0, Math.max(0, keys.result.length - MAX_SHOTS)).forEach((k) => s.delete(k));
 });
 export const clearShots = () => onStore('shots', (s) => s.clear());
-export const loadShots = async (): Promise<TestShot[]> => {
+const loadAll = async <T>(name: 'games' | 'trainings' | 'shots'): Promise<T[]> => {
   const d = await db();
   try {
     return await new Promise((ok, fail) => {
-      const q = d.transaction('shots').objectStore('shots').getAll();
-      q.onsuccess = () => ok(q.result as TestShot[]); q.onerror = () => fail(q.error);
+      const q = d.transaction(name).objectStore(name).getAll();
+      q.onsuccess = () => ok(q.result as T[]); q.onerror = () => fail(q.error);
     });
   } finally { d.close(); }
 };
+export const loadShots = () => loadAll<TestShot>('shots');
+export const loadGames = () => loadAll<Game>('games');
+export const loadTrainings = () => loadAll<Training>('trainings');

@@ -36,4 +36,4 @@ Ein Gerät filmt, ein anderes zeigt an und steuert (**Zweites Gerät** im Menü,
 Zum Testen mit eigenem Vermittler auf `localhost`: `VITE_PEER=9000 npm run build`.
 
 ## Stand
-Etappe 5 von 5 läuft: Spiel, Training, Computergegner, Pfeilerkennung und zweites Gerät sind fertig. Es fehlen Statistik, Heatmap, anpassender Computer, Schwächen-Analyse, Erfolge und Datensicherung.
+Etappe 5 von 5 läuft: Spiel, Training, Computergegner, Pfeilerkennung, zweites Gerät, Statistik und Heatmap sind fertig. Es fehlen anpassender Computer, Schwächen-Analyse, Erfolge und Datensicherung.

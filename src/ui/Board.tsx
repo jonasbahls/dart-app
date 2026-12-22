@@ -26,9 +26,11 @@ interface Props {
   marks?: Mark[];
   selected?: Field | null;
   onPick?: (d: Dart) => void;
+  /** Eigene Füllfarbe je Feld (Heatmap) und passende Beschreibung. */
+  shade?: (f: Field) => string; title?: string;
 }
 
-export function Board({ target, selected, onPick, marks }: Props) {
+export function Board({ target, selected, onPick, marks, shade, title }: Props) {
   // Zum Tippen und Zielen verbreiterte Ringe, sonst sind Doppel und Triple zu schmal.
   const d = marks ? STEEL : TOUCH;
   const pick = (e: MouseEvent) => {
@@ -46,6 +48,7 @@ export function Board({ target, selected, onPick, marks }: Props) {
     const hit = (g?: Field | Field[] | null) => (Array.isArray(g) ? g : g ? [g] : []).some((x) => sameField(f, x));
     return `${base}${hit(target) ? ' target' : ''}${hit(selected) ? ' selected' : ''}`;
   };
+  const paint = (f: Field) => (shade ? { fill: shade(f) } : undefined);
   const areas = SECTORS.flatMap((s, i) => {
     const plain = i % 2 ? 'cream' : 'black', col = i % 2 ? 'green' : 'red';
     const f = (mult: Mult): Field => ({ sector: s, mult });
@@ -57,12 +60,12 @@ export function Board({ target, selected, onPick, marks }: Props) {
     ];
   });
   return (
-    <svg class={`board${onPick ? ' pickable' : ''}`} viewBox="-200 -200 400 400" onClick={pick}
-      role="img" aria-label={onPick ? 'Dartscheibe zum Antippen' : 'Dartscheibe mit Zielfeld'}>
+    <svg class={`board${shade ? ' shaded' : ''}${onPick ? ' pickable' : ''}`} viewBox="-200 -200 400 400" onClick={pick}
+      role="img" aria-label={title ?? (onPick ? 'Dartscheibe zum Antippen' : 'Dartscheibe mit Zielfeld')}>
       <circle r="199" class="rim" />
-      {areas.map((a, i) => <path key={i} d={a.p} class={cls(a.f, a.c)} />)}
-      <circle r={d.outerBull} class={cls({ sector: 25, mult: 1 }, 'green')} />
-      <circle r={d.bull} class={cls({ sector: 25, mult: 2 }, 'red')} />
+      {areas.map((a, i) => <path key={i} d={a.p} class={cls(a.f, a.c)} style={paint(a.f)} />)}
+      <circle r={d.outerBull} class={cls({ sector: 25, mult: 1 }, 'green')} style={paint({ sector: 25, mult: 1 })} />
+      <circle r={d.bull} class={cls({ sector: 25, mult: 2 }, 'red')} style={paint({ sector: 25, mult: 2 })} />
       {SECTORS.map((s, i) => {
         const [x, y] = polar(i * 18, 184).split(' ');
         return <text key={s} x={x} y={y} class="num">{s}</text>;
