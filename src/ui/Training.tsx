@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'preact/hooks';
-import { label, longLabel } from '../core/board';
-import { undo } from '../core/game';
+import { label, longLabel, MISS } from '../core/board';
+import { Dart, findDoubt, undo } from '../core/game';
 import { addTrainingDart, editTrainingDart, Kind, KINDS, replayTraining, targetLabel, Training, TrainingOptions } from '../core/training';
 import type { Settings } from '../services/storage';
 import { keepAwake } from '../services/wakelock';
 import { Board } from './Board';
 import { num } from './GameScreen';
 import { EditDialog, InputPanel } from './Input';
+import { Doubt, Referee, settle } from './Referee';
 import { Choice } from './Setup';
 
 const ABOUT: Record<Kind, string> = {
@@ -58,16 +59,26 @@ export function TrainingSetup({ onStart, onBack }: { onStart: (o: TrainingOption
 interface Props {
   training: Training; settings: Settings;
   onTraining: (t: Training, cause: 'dart' | 'fix') => void;
-  onSettings: (s: Settings) => void; onHome: () => void; onAgain: () => void;
+  onSettings: (s: Settings) => void; onHome: () => void; onAgain: () => void; onCamera: () => void;
 }
 
-export function TrainingScreen({ training: t, settings, onTraining, onSettings, onHome, onAgain }: Props) {
-  const [edit, setEdit] = useState<number | null>(null);
+export function TrainingScreen({ training: t, settings, onTraining, onSettings, onHome, onAgain, onCamera }: Props) {
+  const [edit, setEdit] = useState<{ visit: number; dart: number } | null>(null);
+  const [manual, setManual] = useState(0), [adding, setAdding] = useState(false), [pulled, setPulled] = useState(false);
+  useEffect(() => setPulled(false), [t]);
   useEffect(keepAwake, []);
   const s = replayTraining(t);
   const last = s.visits[s.visits.length - 1];
   const open = last && !last.done;
   const { kind } = t;
+  const camera = settings.input === 'camera' && !s.done, thrown = open ? t.visits[last.index].length : 0;
+  const doubt = findDoubt(t.visits);
+  const add = (darts: Dart[]) => {
+    let n = t;
+    for (const d of darts) { n = addTrainingDart(n, d); const r = replayTraining(n); if (r.done || r.visits.at(-1)?.done) break; }
+    onTraining(n, 'dart');
+  };
+  const fillUp = () => add(Array.from({ length: 3 - thrown }, () => ({ ...MISS, source: 'camera' as const })));
   const rate = s.darts ? `${Math.round((100 * s.hits) / s.darts)} %` : '–';
   const finished = s.visits.filter((v) => v.finished).length;
   const triesDone = s.visits.filter((v) => v.done).length;
@@ -111,13 +122,20 @@ export function TrainingScreen({ training: t, settings, onTraining, onSettings, 
           {[0, 1, 2].map((i) => {
             const d = last && t.visits[last.index][i];
             if (!last || (!d && (open || i >= last.used))) return <span class="slot empty" key={i}>–</span>;
-            return <button class="slot" key={i} aria-label={`Pfeil ${i + 1}: ${d ? longLabel(d) : 'nicht erfasst'}, ändern`} onClick={() => setEdit(i)}>{d ? label(d) : '–'}</button>;
+            return <button class={`slot${d?.maybe ? ' unsure' : ''}`} key={i} aria-label={`Pfeil ${i + 1}: ${d ? longLabel(d) : 'nicht erfasst'}, ändern`} onClick={() => setEdit({ visit: last.index, dart: i })}>{d ? label(d) + (d.maybe ? '?' : '') : '–'}</button>;
           })}
           <span class="sum">{kind === 'doubles' || kind === 'clock' ? `${last?.hits ?? 0}×` : last?.scored ?? 0}</span>
           <p class="status">{kind === 'finish' && !s.done && status === ' ' ? line : status}</p>
         </div>
       </section>
-      <section class="input">
+      <section class={`input${camera ? ' with-camera' : ''}`}>
+        {doubt && <Doubt index={doubt.dart} dart={doubt.value} onOther={() => setEdit({ visit: doubt.visit, dart: doubt.dart })}
+          onPick={(f) => onTraining(editTrainingDart(t, doubt.visit, doubt.dart, settle(doubt.value, f)),
+            doubt.visit === t.visits.length - 1 ? 'dart' : 'fix')} />}
+        {camera && <Referee accept thrown={thrown} manual={manual} onSetup={onCamera} closed={triesDone} onDarts={(d) => add(d)}
+          onCleared={() => { if (thrown > 1) fillUp(); else if (thrown) setPulled(true); }}>
+          {pulled && thrown === 1 && <button onClick={fillUp}>Gezogen: Rest als Fehlwurf</button>}
+        </Referee>}
         {s.done ? (
           <>
             <div class="result">
@@ -130,13 +148,17 @@ export function TrainingScreen({ training: t, settings, onTraining, onSettings, 
                 : <button onClick={() => onTraining(undo(t), 'fix')}>Rückgängig</button>}
             </div>
           </>
-        ) : <InputPanel target={s.targets} settings={settings} onSettings={onSettings} canUndo={t.undo.length > 0}
+        ) : <InputPanel target={s.targets} settings={settings} onSettings={onSettings} canUndo={t.undo.length > 0} onManual={() => setAdding(true)}
               onDart={(d) => onTraining(addTrainingDart(t, d), 'dart')} onUndo={() => onTraining(undo(t), 'fix')} />}
       </section>
       {!s.done && s.targets.length > 0 && settings.input === 'keys' && <aside class="aim"><Board target={s.targets} /></aside>}
-      {edit !== null && last && (
-        <EditDialog index={edit} initial={t.visits[last.index][edit] ?? null} onClose={() => setEdit(null)}
-          onApply={(d) => { onTraining(editTrainingDart(t, last.index, edit, d), 'fix'); setEdit(null); }} />
+      {adding && !s.done && (
+        <EditDialog index={thrown} title={`Pfeil ${thrown + 1} eintragen`} initial={null} onClose={() => setAdding(false)}
+          onApply={(d) => { setAdding(false); if (d.mult) setManual(manual + 1); onTraining(addTrainingDart(t, d), 'dart'); }} />
+      )}
+      {edit && t.visits[edit.visit] && (
+        <EditDialog index={edit.dart} initial={t.visits[edit.visit][edit.dart] ?? null} onClose={() => setEdit(null)}
+          onApply={(d) => { onTraining(editTrainingDart(t, edit.visit, edit.dart, d), 'fix'); setEdit(null); }} />
       )}
     </main>
   );

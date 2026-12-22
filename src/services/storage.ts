@@ -1,10 +1,13 @@
 import type { Config, Game, NewPlayer } from '../core/game';
 import type { Training } from '../core/training';
+import type { Dart } from '../core/game';
+import type { Field } from '../core/board';
+import type { Shot } from '../vision/worker';
 
 export interface Settings {
   speech: boolean; voice: string; rate: number;
   favourite: number; // Lieblingsdoppel, 0 = keins, 25 = Bull
-  input: 'keys' | 'board';
+  input: 'keys' | 'board' | 'camera';
   botPause: number; // Sekunden zwischen den Würfen des Computers
 }
 export const DEFAULT_SETTINGS: Settings = { speech: true, voice: '', rate: 1, favourite: 0, input: 'keys', botPause: 1.3 };
@@ -57,15 +60,15 @@ export const saveCalibration = (c: Calibration) => write('dart.calibration', c);
 
 // Beendete Spiele liegen in IndexedDB, dort ist mehr Platz. Grundlage für die spätere Statistik.
 const db = (): Promise<IDBDatabase> => new Promise((ok, fail) => {
-  const req = indexedDB.open('dart', 2);
+  const req = indexedDB.open('dart', 3);
   req.onupgradeneeded = () => {
-    for (const name of ['games', 'trainings'])
+    for (const name of ['games', 'trainings', 'shots'])
       if (!req.result.objectStoreNames.contains(name)) req.result.createObjectStore(name, { keyPath: 'id' });
   };
   req.onsuccess = () => ok(req.result);
   req.onerror = () => fail(req.error);
 });
-const onStore = async (name: 'games' | 'trainings', run: (s: IDBObjectStore) => void) => {
+const onStore = async (name: 'games' | 'trainings' | 'shots', run: (s: IDBObjectStore) => void) => {
   const d = await db();
   await new Promise<void>((ok, fail) => {
     const tx = d.transaction(name, 'readwrite');
@@ -79,3 +82,22 @@ export const archiveGame = (g: Game) => onStore('games', (s) => s.put({ ...g, un
 export const unarchiveGame = (id: string) => onStore('games', (s) => s.delete(id));
 export const archiveTraining = (t: Training) =>
   onStore('trainings', (s) => (t.visits.length ? s.put({ ...t, undo: [] }) : s.delete(t.id)));
+
+/** Wurf aus dem Testmodus: Bilder, Ergebnis der Kamera und das bestätigte Feld. Ohne Bilder: nicht erkannt. */
+export interface TestShot { id: string; at: number; shot?: Shot; seen?: Dart; truth?: Field }
+export const MAX_SHOTS = 60;
+export const saveShot = (t: TestShot) => onStore('shots', (s) => {
+  s.put(t);
+  const keys = s.getAllKeys(); // nach id sortiert, also nach Zeit
+  keys.onsuccess = () => keys.result.slice(0, Math.max(0, keys.result.length - MAX_SHOTS)).forEach((k) => s.delete(k));
+});
+export const clearShots = () => onStore('shots', (s) => s.clear());
+export const loadShots = async (): Promise<TestShot[]> => {
+  const d = await db();
+  try {
+    return await new Promise((ok, fail) => {
+      const q = d.transaction('shots').objectStore('shots').getAll();
+      q.onsuccess = () => ok(q.result as TestShot[]); q.onerror = () => fail(q.error);
+    });
+  } finally { d.close(); }
+};

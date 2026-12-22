@@ -9,7 +9,15 @@ export default defineConfig({
     preact(),
     VitePWA({
       registerType: 'autoUpdate',
-      workbox: { globPatterns: ['**/*.{js,css,html,woff2,png,svg}'] },
+      workbox: {
+        globPatterns: ['**/*.{js,css,html,woff2,png,svg}'],
+        // OpenCV ist groß: erst laden, wenn die Kamera benutzt wird, danach offline verfügbar.
+        globIgnores: ['**/opencv-*.js'],
+        runtimeCaching: [{
+          urlPattern: /\/assets\/opencv-.*\.js$/, handler: 'CacheFirst',
+          options: { cacheName: 'opencv', expiration: { maxEntries: 1 }, cacheableResponse: { statuses: [200] } },
+        }],
+      },
       manifest: {
         name: 'Dart-Zähler', short_name: 'Dart', lang: 'de',
         description: 'Dart zählen mit Ansage und Finish-Hilfe',

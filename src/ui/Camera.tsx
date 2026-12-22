@@ -4,6 +4,7 @@ import { lenses, Lens, lensOf, openCamera, stopCamera } from '../services/camera
 import { loadCalibration, saveCalibration } from '../services/storage';
 import { keepAwake } from '../services/wakelock';
 import { CORNERS, fieldInImage, Frame, fromCorners, gridLines, pixelsPerMm, rectify, refine } from '../vision/calibration';
+import { cameraPose, tipLength } from '../vision/pose';
 import type { Mat, Pt } from '../vision/homography';
 
 type Source = HTMLVideoElement | HTMLImageElement;
@@ -12,7 +13,7 @@ interface Grid { toImage: Mat; error: number; ok: boolean; saved: boolean }
 const path = (p: Pt[]) => 'M' + p.map((q) => `${q.x.toFixed(1)} ${q.y.toFixed(1)}`).join('L');
 const mm = (n: number) => n.toFixed(1).replace('.', ',');
 
-export function CameraScreen({ onBack }: { onBack: () => void }) {
+export function CameraScreen({ onBack, onTest }: { onBack: () => void; onTest: () => void }) {
   const video = useRef<HTMLVideoElement>(null), image = useRef<HTMLImageElement>(null);
   const svg = useRef<SVGSVGElement>(null), loupe = useRef<HTMLCanvasElement>(null), flat = useRef<HTMLCanvasElement>(null);
   const work = useRef<HTMLCanvasElement | null>(null), stream = useRef<MediaStream | null>(null);
@@ -163,6 +164,7 @@ export function CameraScreen({ onBack }: { onBack: () => void }) {
 
   const lines = grid && gridLines(grid.toImage);
   const res = grid ? pixelsPerMm(grid.toImage) : 0;
+  const frontal = !!grid && !!size && tipLength(cameraPose(grid.toImage, size.w, size.h), { x: 0, y: 0 }) < 11;
   const next = CORNERS[points.length];
   const u = size ? Math.max(size.w, size.h) / 100 : 1;
   const hit = probe && grid ? fieldInImage(grid.toImage, probe) : null;
@@ -194,6 +196,7 @@ export function CameraScreen({ onBack }: { onBack: () => void }) {
           <button class="primary big" disabled={busy} onClick={() => start()}>{busy ? 'Kamera startet …' : 'Kamera starten'}</button>
           <label class="file">Mit einem Foto ausprobieren
             <input type="file" accept="image/*" onChange={(e) => openPhoto(e.currentTarget.files?.[0])} /></label>
+          {loadCalibration() && <button onClick={onTest}>Trefferquote testen</button>}
           <p class="hint">Alle Bilder bleiben auf diesem Gerät.</p>
         </section>
       ) : (
@@ -232,6 +235,7 @@ export function CameraScreen({ onBack }: { onBack: () => void }) {
           <footer>
             <p class={`cam-text${note || (grid && !grid.ok) ? ' warn' : ''}`} aria-live="polite">{text}</p>
             {grid?.ok && res < 1.2 && <p class="hint">Die Scheibe ist klein im Bild. Geh näher heran oder filme weniger schräg, dann wird die Erkennung genauer.</p>}
+            {grid?.ok && frontal && <p class="hint">Die Kamera schaut fast von vorn auf die Scheibe. Dann verdecken die Pfeile ihre eigene Spitze. Filme mehr von der Seite, von oben oder von unten.</p>}
             <div class="row">
               {(points.length > 0 || grid) && <button onClick={clear}>Neu setzen</button>}
               {grid?.ok && <button aria-pressed={top} onClick={() => setTop(!top)}>{top ? 'Kamerabild' : 'Draufsicht'}</button>}

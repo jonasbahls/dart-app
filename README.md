@@ -25,5 +25,10 @@ Die angezeigte Adresse (`http://localhost:5173`) öffnen. Tests: `npm test`.
 - `src/services`: Speichern, Sprachausgabe, Bildschirm wach halten
 - `tests`: automatische Tests
 
+## Pfeilerkennung
+Verglichen werden ruhige Bilder vor und nach dem Wurf, beides entzerrt auf die Draufsicht. Gesucht wird die Spitze, nicht der Flight.
+Ist die Kamera unsicher, fragt die App nach. Die Trefferquote lässt sich unter **Kamera einrichten > Trefferquote testen** messen.
+OpenCV.js (13 MB) wird erst geladen, wenn die Kamera benutzt wird, und bleibt danach offline verfügbar. Bilder verlassen das Gerät nie.
+
 ## Stand
-Etappe 3 von 5: Spiel mit manueller Eingabe, Training, Computergegner und Kamera-Kalibrierung.
+Etappe 4 von 5: Spiel, Training, Computergegner, Kalibrierung und Pfeilerkennung mit einer Kamera.

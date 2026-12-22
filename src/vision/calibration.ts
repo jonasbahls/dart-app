@@ -153,12 +153,23 @@ export interface Refined {
   ok: boolean;
 }
 
+const WIDE = [[10, 8], [10, 6], [8, 5], [7, 4], [6, 3], [5, 2], [4, 1.5], [4, 1.2], [4, 1.2]];
+const CLOSE = [[8, 5], [6, 3], [5, 2], [4, 1.5], [4, 1.2], [4, 1.2]];
+
+/** Wie refine, aber schnell für den Normalfall, dass das Raster schon fast sitzt. */
+export function follow(f: Frame, start: Mat): Refined {
+  const r = align(f, start, CLOSE);
+  return r.ok && r.share >= 0.8 ? r : refine(f, start);
+}
+
 /** Richtet das Raster an den Farb- und Feldgrenzen im Bild genau aus. */
-export function refine(f: Frame, start: Mat): Refined {
-  let m = coarse(f, start), error = Infinity, share = 0, spokes = 0;
+export const refine = (f: Frame, start: Mat): Refined => align(f, coarse(f, start), WIDE);
+
+function align(f: Frame, start: Mat, passes: number[][]): Refined {
+  let m = start, error = Infinity, share = 0, spokes = 0;
   // Erst großzügig suchen und kaum etwas verwerfen, dann enger werden. Sonst bleibt eine
   // schief getippte Ecke hängen, weil ihre richtigen Kanten als Ausreißer gelten.
-  for (const [range, keep] of [[10, 8], [10, 6], [8, 5], [7, 4], [6, 3], [5, 2], [4, 1.5], [4, 1.2], [4, 1.2]]) {
+  for (const [range, keep] of passes) {
     const { found, tried } = findMatches(f, m, range);
     let use = found;
     let next: Mat | null = null;

@@ -10,6 +10,8 @@ export interface Dart extends Field {
   /** Trefferpunkt in mm, falls bekannt (für die Heatmap). */
   x?: number; y?: number;
   source?: 'keys' | 'tap' | 'camera' | 'bot';
+  /** Kamera war unsicher: mögliche Felder, bis der Spieler bestätigt hat. */
+  maybe?: Field[];
 }
 
 /** level gesetzt = Computergegner */
@@ -255,4 +257,23 @@ export function editDart(game: Game, visitIndex: number, dartIndex: number, dart
     }
   }
   return { game: { ...game, visits, undo: pushUndo(game, { visits: game.visits }) }, dropped };
+}
+
+/** Der älteste noch unbestätigte Pfeil der letzten beiden Aufnahmen. */
+export function findDoubt(visits: Visit[]): { visit: number; dart: number; value: Dart } | null {
+  for (let visit = Math.max(0, visits.length - 2); visit < visits.length; visit++) {
+    const dart = visits[visit].findIndex((d) => d?.maybe);
+    if (dart >= 0) return { visit, dart, value: visits[visit][dart]! };
+  }
+  return null;
+}
+
+/** Trägt mehrere Pfeile einer Aufnahme ein und hört auf, sobald sie beendet ist. */
+export function addDarts(game: Game, darts: Dart[]): Game {
+  let g = game;
+  for (const d of darts) {
+    g = addDart(g, d);
+    if (replay(g).visits.at(-1)?.result !== 'open') break;
+  }
+  return g;
 }

@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@fontsource/barlow-condensed": "^5.3.1",
+    "@techstark/opencv-js": "^5.0.0-release.1",
     "preact": "^11.3.0"
   },
   "devDependencies": {

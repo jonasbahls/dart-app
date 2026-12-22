@@ -1,27 +1,30 @@
 import { useEffect, useState } from 'preact/hooks';
-import { Field, label, longLabel } from '../core/board';
+import { Field, label, longLabel, MISS } from '../core/board';
 import { botDart } from '../core/bot';
 import { bestCheckout, maxFinish } from '../core/checkout';
-import { addDart, editDart, Game, replay, undoToHuman, VisitInfo } from '../core/game';
+import { addDart, addDarts, editDart, findDoubt, Game, replay, undoToHuman, VisitInfo } from '../core/game';
 import { keepAwake } from '../services/wakelock';
 import type { Settings } from '../services/storage';
 import { Board } from './Board';
 import { Dialog } from './Dialog';
 import { EditDialog, InputPanel } from './Input';
+import { Doubt, Referee, settle } from './Referee';
 
 interface Props {
   game: Game; settings: Settings;
   onGame: (g: Game, cause: 'dart' | 'fix') => void;
   onSettings: (s: Settings) => void;
-  onHome: () => void; onRematch: () => void;
+  onHome: () => void; onRematch: () => void; onCamera: () => void;
 }
 interface Edit { visit: number; dart: number }
 
 export const num = (n: number) => n.toFixed(1).replace('.', ',');
 
-export function GameScreen({ game, settings, onGame, onSettings, onHome, onRematch }: Props) {
+export function GameScreen({ game, settings, onGame, onSettings, onHome, onRematch, onCamera }: Props) {
   const [edit, setEdit] = useState<Edit | null>(null);
   const [history, setHistory] = useState(false);
+  const [manual, setManual] = useState(0), [adding, setAdding] = useState(false);
+  const [pulled, setPulled] = useState(false); // nach einem Pfeil schon gezogen?
   useEffect(keepAwake, []);
 
   const s = replay(game);
@@ -39,7 +42,8 @@ export function GameScreen({ game, settings, onGame, onSettings, onHome, onRemat
   // Computer: wirft nach kurzer Pause, aber nicht, während korrigiert wird.
   const isBot = (i: number) => players[i].level !== undefined;
   const botTurn = !over && isBot(s.current);
-  const paused = edit !== null || history;
+  const doubt = findDoubt(game.visits);
+  const paused = edit !== null || history || doubt !== null || adding;
   useEffect(() => {
     if (!botTurn || paused) return;
     const wait = s.dartsThrown === 0 ? settings.botPause + 1.2 : settings.botPause;
@@ -61,14 +65,20 @@ export function GameScreen({ game, settings, onGame, onSettings, onHome, onRemat
   const marks = showBot && last && isBot(last.player)
     ? game.visits[last.index].flatMap((d, i) => (d?.x !== undefined && d.y !== undefined ? [{ x: d.x, y: d.y, text: `${i + 1}` }] : [])) : [];
 
+  // Kamera
+  const camera = settings.input === 'camera' && !over;
+  const thrown = !over && !botTurn ? s.dartsThrown : 0;
+  useEffect(() => setPulled(false), [game]);
+  const fillUp = () => onGame(addDarts(game, Array.from({ length: s.dartsLeft }, () => ({ ...MISS, source: 'camera' as const }))), 'dart');
+
   const slots = (v: VisitInfo | undefined, count = 3) => Array.from({ length: count }, (_, i) => {
     const d = v && game.visits[v.index][i];
     if (!v || (!d && v.result === 'open')) return <span class="slot empty" key={i}>–</span>;
     const unused = i >= v.used;
     return (
-      <button class={`slot${unused ? ' unused' : ''}`} key={i} disabled={unused && !d}
-        aria-label={`Pfeil ${i + 1}: ${d ? longLabel(d) : 'nicht erfasst'}, ändern`}
-        onClick={() => setEdit({ visit: v.index, dart: i })}>{d ? label(d) : '–'}</button>
+      <button class={`slot${unused ? ' unused' : ''}${d?.maybe ? ' unsure' : ''}`} key={i} disabled={unused && !d}
+        aria-label={`Pfeil ${i + 1}: ${d ? longLabel(d) : 'nicht erfasst'}${d?.maybe ? ', unsicher' : ''}, ändern`}
+        onClick={() => setEdit({ visit: v.index, dart: i })}>{d ? label(d) + (d.maybe ? '?' : '') : '–'}</button>
     );
   });
 
@@ -121,7 +131,16 @@ export function GameScreen({ game, settings, onGame, onSettings, onHome, onRemat
         </div>
       </section>
 
-      <section class="input">
+      <section class={`input${camera ? ' with-camera' : ''}`}>
+        {doubt && <Doubt index={doubt.dart} dart={doubt.value} onOther={() => setEdit({ visit: doubt.visit, dart: doubt.dart })}
+          onPick={(f) => onGame(editDart(game, doubt.visit, doubt.dart, settle(doubt.value, f)).game,
+            doubt.visit === game.visits.length - 1 ? 'dart' : 'fix')} />}
+        {camera && <Referee accept={!botTurn} thrown={thrown} manual={manual} onSetup={onCamera}
+          closed={s.visits.filter((v) => v.result !== 'open' && !isBot(v.player)).length}
+          onDarts={(d) => { if (!botTurn) onGame(addDarts(game, d), 'dart'); }}
+          onCleared={() => { if (thrown > 1) fillUp(); else if (thrown) setPulled(true); }}>
+          {pulled && thrown === 1 && <button onClick={fillUp}>Gezogen: Rest als Fehlwurf</button>}
+        </Referee>}
         {over ? (
           <div class="result">
             <table>
@@ -155,7 +174,7 @@ export function GameScreen({ game, settings, onGame, onSettings, onHome, onRemat
         ) : null}
         {(over || showBot)
           ? <div class="row tools"><button onClick={() => onGame(undoToHuman(game), 'fix')} disabled={!canUndo}>Rückgängig</button></div>
-          : <InputPanel target={target} settings={settings} onSettings={onSettings} canUndo={canUndo}
+          : <InputPanel target={target} settings={settings} onSettings={onSettings} canUndo={canUndo} onManual={() => setAdding(true)}
               onDart={(d) => onGame(addDart(game, d), 'dart')} onUndo={() => onGame(undoToHuman(game), 'fix')} />}
       </section>
 
@@ -184,6 +203,10 @@ export function GameScreen({ game, settings, onGame, onSettings, onHome, onRemat
         </Dialog>
       )}
 
+      {adding && !botTurn && !over && (
+        <EditDialog index={s.dartsThrown} title={`Pfeil ${s.dartsThrown + 1} eintragen`} initial={null} onClose={() => setAdding(false)}
+          onApply={(d) => { setAdding(false); if (d.mult) setManual(manual + 1); onGame(addDart(game, d), 'dart'); }} />
+      )}
       {edit && (
         <EditDialog index={edit.dart} initial={game.visits[edit.visit][edit.dart] ?? null} onClose={() => setEdit(null)}
           warning={(d) => {
