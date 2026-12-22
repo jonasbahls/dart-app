@@ -1,0 +1,67 @@
+import { useState } from 'preact/hooks';
+import type { Config } from '../core/game';
+import type { Setup } from '../services/storage';
+
+export function Choice<T extends string | number>({ label, value, options, onChange }:
+  { label: string; value: T; options: [T, string][]; onChange: (v: T) => void }) {
+  return (
+    <fieldset class="choice">
+      <legend>{label}</legend>
+      <div>{options.map(([v, text]) => (
+        <button type="button" key={v} aria-pressed={v === value} onClick={() => onChange(v)}>{text}</button>
+      ))}</div>
+    </fieldset>
+  );
+}
+
+function Stepper({ label, value, onChange }: { label: string; value: number; onChange: (n: number) => void }) {
+  return (
+    <fieldset class="stepper">
+      <legend>{label}</legend>
+      <div>
+        <button type="button" aria-label={`${label} weniger`} disabled={value <= 1} onClick={() => onChange(value - 1)}>−</button>
+        <output>{value}</output>
+        <button type="button" aria-label={`${label} mehr`} disabled={value >= 15} onClick={() => onChange(value + 1)}>+</button>
+      </div>
+    </fieldset>
+  );
+}
+
+interface Props { initial: Setup; running: boolean; onStart: (s: Setup) => void; onBack: () => void }
+
+export function SetupScreen({ initial, running, onStart, onBack }: Props) {
+  const [config, setConfig] = useState(initial.config);
+  const [names, setNames] = useState(initial.names);
+  const set = (c: Partial<Config>) => setConfig({ ...config, ...c });
+  const start = () => onStart({ config, names: names.map((n, i) => n.trim() || `Spieler ${i + 1}`) });
+  return (
+    <main class="page">
+      <header class="bar"><button class="quiet" onClick={onBack}>Zurück</button><h1>Neues Spiel</h1></header>
+      <div class="form">
+        <Choice label="Punkte" value={config.start} options={[[301, '301'], [501, '501'], [701, '701']]} onChange={(start) => set({ start })} />
+        <Choice label="Ausmachen" value={config.out} options={[['double', 'Double Out'], ['single', 'Single Out']]} onChange={(out) => set({ out })} />
+        <Stepper label="Legs zum Satzgewinn" value={config.legsToWin} onChange={(legsToWin) => set({ legsToWin })} />
+        <Stepper label="Sätze zum Sieg" value={config.setsToWin} onChange={(setsToWin) => set({ setsToWin })} />
+        <fieldset class="players">
+          <legend>Spieler (der erste beginnt)</legend>
+          {names.map((n, i) => (
+            <div class="player-row" key={i}>
+              <input value={n} maxLength={16} aria-label={`Name Spieler ${i + 1}`} autocomplete="off"
+                onFocus={(e) => e.currentTarget.select()}
+                onInput={(e) => setNames(names.map((x, j) => (j === i ? e.currentTarget.value : x)))} />
+              {i > 0 && <button type="button" onClick={() => {
+                const c = [...names]; [c[i - 1], c[i]] = [c[i], c[i - 1]]; setNames(c);
+              }} aria-label={`${n} nach oben`}>↑</button>}
+              {names.length > 1 && <button type="button" onClick={() => setNames(names.filter((_, j) => j !== i))}>Entfernen</button>}
+            </div>
+          ))}
+          {names.length < 6 && <button type="button" onClick={() => setNames([...names, `Spieler ${names.length + 1}`])}>Spieler hinzufügen</button>}
+        </fieldset>
+      </div>
+      <footer>
+        {running && <p>Das laufende Spiel wird dabei beendet.</p>}
+        <button class="primary big" onClick={start}>Spiel starten</button>
+      </footer>
+    </main>
+  );
+}
