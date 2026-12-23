@@ -12,14 +12,17 @@ export interface View {
   status: string; error: string; stuck: boolean; more: boolean;
   /** Trefferpunkte im Vorschaubild, 0 bis 1. */
   spots: { x: number; y: number }[];
+  /** Taschenlampe. Fehlt, wenn die Kamera keine hat. */
+  light?: Light;
 }
+export type Light = 'off' | 'on' | 'maybe' | 'fail';
 export const NO_VIEW: View = { status: 'start', error: '', stuck: false, more: false, spots: [] };
 
 /** Was die Anzeige von der Kamera möchte. Wird immer vollständig geschickt. */
 export interface Want {
   /** Kennung des laufenden Spielbildschirms, leer = gerade kein Spiel offen. */
   mount: string;
-  accept: boolean; closed: number; thrown: number; manual: number; fresh: number; restart: number;
+  accept: boolean; closed: number; thrown: number; manual: number; fresh: number; restart: number; light?: boolean;
   /** Letztes verarbeitetes Ereignis. */
   seen: string;
 }

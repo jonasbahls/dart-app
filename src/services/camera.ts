@@ -29,3 +29,16 @@ export async function lenses(): Promise<Lens[]> {
   return all.filter((d) => d.kind === 'videoinput').map((d, i) => ({ id: d.deviceId, label: d.label || `Kamera ${i + 1}` }));
 }
 export const lensOf = (s: MediaStream): string => s.getVideoTracks()[0]?.label ?? '';
+
+/** true: hat ein Licht. null: Browser sagt es nicht. */
+export function hasTorch(s: MediaStream): boolean | null {
+  const caps = s.getVideoTracks()[0]?.getCapabilities?.() as { torch?: boolean } | undefined;
+  if (caps?.torch !== undefined) return !!caps.torch;
+  // Manche iPhones melden es nicht, können es aber.
+  return /iPhone/.test(navigator.userAgent) ? null : false;
+}
+/** Schaltet die Taschenlampe. Die übrigen Wünsche an die Kamera bleiben dabei bestehen. */
+export async function setTorch(s: MediaStream, on: boolean): Promise<void> {
+  const t = s.getVideoTracks()[0];
+  if (t) await t.applyConstraints({ ...t.getConstraints(), advanced: [{ torch: on } as MediaTrackConstraintSet] });
+}

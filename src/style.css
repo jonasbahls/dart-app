@@ -220,6 +220,7 @@ dialog::backdrop { background: #000b; }
 .ref-view canvas, .ref-view img, .ref-view svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .ref-view circle { fill: none; stroke: var(--amber); stroke-width: 3px; vector-effect: non-scaling-stroke; }
 .ref-side { display: grid; gap: 8px; align-content: center; }
+.ref-side .light { min-height: 48px; padding: 6px 14px; } .ref-side .light[aria-pressed=true] { background: var(--amber); color: #11130f; }
 .ref-state { font-size: clamp(24px, 4dvh, 44px); font-weight: 700; line-height: 1.05; }
 .ref-state.pull { color: var(--amber); } .ref-state.bad, .ref-state.lost, .ref-state.blocked { font-size: 21px; }
 .ref-state.bad { color: #ff7a69; }

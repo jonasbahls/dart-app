@@ -88,6 +88,15 @@ export function HostScreen({ onBack, onCamera }: { onBack: () => void; onCamera:
     l.send({ t: 'picture', jpeg: c.toDataURL('image/jpeg', 0.65) });
   };
 
+  // Ohne Spiel oder nach einer Minute ohne Verbindung geht das Licht aus, damit das Gerät nicht heiß wird.
+  const [lost, setLost] = useState(false);
+  useEffect(() => {
+    if (state === 'open') { setLost(false); return; }
+    const t = setTimeout(() => setLost(true), 60000);
+    return () => clearTimeout(t);
+  }, [state === 'open']);
+  const lit = !!want.light && want.mount !== '' && !lost;
+
   const active = state === 'open' && want.mount !== '';
   return (
     <main class="page host">
@@ -99,7 +108,7 @@ export function HostScreen({ onBack, onCamera }: { onBack: () => void; onCamera:
           : state === 'connecting' ? 'Verbindung wird vorbereitet …' : 'Warte auf das andere Gerät'}</p>
       </section>
       <LocalReferee accept={want.accept} closed={want.closed} thrown={want.thrown ?? 0} manual={want.manual} onSetup={onCamera}
-        session={want.mount} freshCount={want.fresh} restartCount={want.restart}
+        session={want.mount} light={lit} freshCount={want.fresh} restartCount={want.restart}
         accepting={active ? undefined : state === 'open' ? 'Starte am anderen Gerät ein Spiel' : 'Noch nicht verbunden'}
         hold={() => !open.current || !wanted.current.mount || pending.current !== null}
         onDarts={(darts) => report({ kind: 'darts', darts })} onCleared={() => report({ kind: 'cleared' })}

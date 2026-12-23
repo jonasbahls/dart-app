@@ -2,11 +2,11 @@ import type { ComponentChildren, Ref } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Field, label, longLabel } from '../core/board';
 import { Dart, newId } from '../core/game';
-import { openCamera, stopCamera } from '../services/camera';
+import { hasTorch, openCamera, setTorch, stopCamera } from '../services/camera';
 import { Eye } from '../services/eye';
-import { Happened, LinkState, NO_VIEW, View } from '../services/link';
+import { Happened, Light, LinkState, NO_VIEW, View } from '../services/link';
 import { cameraLink, pairedCode } from '../services/remote';
-import { loadCalibration, loadLearned } from '../services/storage';
+import { loadCalibration, loadLearned, loadLight, saveLight } from '../services/storage';
 import { apply, Pt } from '../vision/homography';
 import { Motion } from '../vision/motion';
 import type { Detected } from '../vision/tracker';
@@ -49,6 +49,8 @@ interface HostProps {
   /** Ändert sich, wenn ein neues Spiel geöffnet wurde: Scheibe neu einlesen. */
   session?: string;
   freshCount?: number; restartCount?: number;
+  /** Taschenlampe, vom anderen Gerät gesteuert. Fehlt: eigener Schalter. */
+  light?: boolean;
   onView?: (v: View) => void;
   /** Wird laufend mit Video und Ausschnitt aufgerufen. */
   onFrame?: (v: HTMLVideoElement, box: { x: number; y: number; s: number }, moving: boolean) => void;
@@ -95,6 +97,27 @@ export function LocalReferee(props: Props & HostProps) {
     count.current = n; quiet.current = n > 0; dirty.current = true;
     waiting.current = n > 0 && !now.current.thrown;
   };
+
+  // Taschenlampe
+  const camera = useRef<MediaStream | null>(null);
+  const [own, setOwn] = useState(loadLight);
+  const wish = props.light ?? own, wished = useRef(wish), shining = useRef(false); wished.current = wish;
+  const [light, setLight] = useState<Light | undefined>(undefined);
+  const shine = async () => {
+    const s = camera.current, on = wished.current;
+    if (!s) return;
+    const has = hasTorch(s);
+    if (has === false) return setLight(undefined);
+    if (on === shining.current) return setLight(on ? (has ? 'on' : 'maybe') : 'off');
+    shining.current = on;
+    try { await setTorch(s, on); } catch { if (camera.current === s) { shining.current = false; setLight(on ? 'fail' : 'off'); } return; }
+    if (camera.current !== s) return;
+    setLight(on ? (has ? 'on' : 'maybe') : 'off');
+    // Neues Licht: Die leere Scheibe neu merken, sobald sich die Helligkeit eingestellt hat.
+    dirty.current = true;
+    if (!count.current) setTimeout(() => { if (camera.current === s && !count.current && !now.current.thrown) forget(); }, 900);
+  };
+  useEffect(() => { void shine(); }, [wish]);
 
   // Quadratischer Ausschnitt um die Scheibe.
   const box = (() => {
@@ -143,6 +166,7 @@ export function LocalReferee(props: Props & HostProps) {
       v.srcObject = stream;
       try { await v.play(); } catch { /* startet, sobald das Bild da ist */ }
       if (!alive) return;
+      camera.current = stream; shining.current = false; void shine();
       setStatus('load');
       try { await e.ready; } catch { return fail('Die Bilderkennung konnte nicht geladen werden. Beim ersten Mal ist eine Internetverbindung nötig.'); }
       if (alive) { loaded = true; setStatus(waiting.current ? 'pull' : count.current ? 'ready' : 'empty'); busy = false; }
@@ -200,7 +224,7 @@ export function LocalReferee(props: Props & HostProps) {
       look().catch(() => fail('Die Bilderkennung ist ausgefallen.')).finally(() => { busy = false; lastLook = Date.now(); });
     }, 130);
 
-    return () => { alive = false; clearInterval(tick); stopCamera(stream); eye.current = null;
+    return () => { alive = false; clearInterval(tick); stopCamera(stream); camera.current = null; eye.current = null;
       // Mitten in einer Auswertung ist unklar, was schon gezählt wurde.
       if (loaded && !looking.current && !renew.current && !now.current.shots) park(e, key, count.current); else e.close();
     };
@@ -208,7 +232,7 @@ export function LocalReferee(props: Props & HostProps) {
 
   // Nach einem Wechsel in eine andere App ist das Kamerabild auf dem iPhone manchmal eingefroren.
   useEffect(() => {
-    const wake = () => { if (!document.hidden) { video.current?.play().catch(() => {}); dirty.current = true; } };
+    const wake = () => { if (!document.hidden) { video.current?.play().catch(() => {}); dirty.current = true; shining.current = false; void shine(); } };
     document.addEventListener('visibilitychange', wake);
     return () => document.removeEventListener('visibilitychange', wake);
   }, []);
@@ -236,7 +260,7 @@ export function LocalReferee(props: Props & HostProps) {
   }, [props.session, props.freshCount, props.restartCount]);
 
   const spots = calibration && box ? tips.map((t) => { const p = apply(calibration.toImage, t); return { x: (p.x - box.x) / box.s, y: (p.y - box.y) / box.s }; }) : [];
-  useEffect(() => { now.current.onView?.({ status, error: calibration ? error : 'Am Kamera-Gerät ist die Kamera noch nicht eingerichtet.', stuck, more, spots }); }, [status, error, stuck, more, tips]);
+  useEffect(() => { now.current.onView?.({ status, error: calibration ? error : 'Am Kamera-Gerät ist die Kamera noch nicht eingerichtet.', stuck, more, spots, light }); }, [status, error, stuck, more, tips, light]);
 
   if (!calibration || !box) return (
     <div class="referee none">
@@ -245,16 +269,17 @@ export function LocalReferee(props: Props & HostProps) {
     </div>
   );
   return (
-    <RefView view={{ status, error, stuck, more, spots }} accept={props.accept} idle={props.accepting} onFresh={fresh} onRestart={again} onSetup={props.onSetup}
+    <RefView view={{ status, error, stuck, more, spots, light }} onLight={props.light === undefined ? () => { saveLight(!own); setOwn(!own); } : undefined} lit={wish} accept={props.accept} idle={props.accepting} onFresh={fresh} onRestart={again} onSetup={props.onSetup}
       picture={<><video ref={video} playsInline muted autoPlay aria-hidden="true" /><canvas ref={view} width={VIEW} height={VIEW} role="img" aria-label="Kamerabild der Scheibe" /></>}>
       {props.children}
     </RefView>
   );
 }
 
-function RefView({ view: v, accept, idle, picture, link, onFresh, onRestart, onSetup, children }: {
+function RefView({ view: v, accept, idle, picture, link, onFresh, onRestart, onSetup, onLight, lit, children }: {
   view: View; accept: boolean; idle?: string; picture: ComponentChildren; link?: string;
   onFresh: () => void; onRestart: () => void; onSetup?: () => void; children?: ComponentChildren;
+  onLight?: () => void; lit?: boolean;
 }) {
   const text: Record<Status, string> = {
     start: 'Kamera startet …', load: 'Bilderkennung wird geladen …', empty: 'Scheibe frei lassen, ohne Pfeile',
@@ -274,6 +299,13 @@ function RefView({ view: v, accept, idle, picture, link, onFresh, onRestart, onS
         {v.more && !bad && <p class="hint">Vielleicht steckt noch ein zweiter Pfeil. Prüfe die Anzahl.</p>}
         {children}
         {!idle && !bad && (v.status === 'pull' || (v.stuck && v.status === 'blocked')) && <button onClick={onFresh}>Scheibe ist leer</button>}
+        {onLight && !bad && v.light && (
+          <>
+            <button class="light" aria-pressed={!!lit} onClick={onLight}>Licht {lit ? 'an' : 'aus'}</button>
+            {lit && v.light === 'fail' && <p class="hint">Das Licht lässt sich nicht einschalten.</p>}
+            {lit && v.light === 'maybe' && <p class="hint">Geht kein Licht an? Dann kann es dieses Gerät im Browser nicht.</p>}
+          </>
+        )}
         {!link && (v.error || v.status === 'lost') && (
           <div class="row"><button onClick={onRestart}>Neu starten</button>{onSetup && <button onClick={onSetup}>Einrichten</button>}</div>
         )}
@@ -295,15 +327,16 @@ function RemoteReferee(props: Props) {
   const [state, setState] = useState<LinkState>('connecting');
   const [view, setView] = useState<View>(NO_VIEW);
   const [seen, setSeen] = useState('');
+  const [light, setLight] = useState(loadLight);
   const [fresh, setFresh] = useState(0), [restart, setRestart] = useState(0);
   const image = useRef<HTMLImageElement>(null) as Ref<HTMLImageElement> & { current: HTMLImageElement | null };
   const last = useRef('');
 
   // Immer den vollständigen Wunsch schicken: So ist nach einem Abriss sofort wieder alles gleich.
-  const want = { mount, accept: props.accept, closed: props.closed, thrown: props.thrown, manual: props.manual ?? 0, fresh, restart, seen };
+  const want = { mount, accept: props.accept, closed: props.closed, thrown: props.thrown, manual: props.manual ?? 0, fresh, restart, seen, light };
   const wanted = useRef(want); wanted.current = want;
   const tell = () => link?.send({ t: 'want', want: wanted.current });
-  useEffect(() => { tell(); }, [props.accept, props.closed, props.thrown, props.manual, fresh, restart, seen, state]);
+  useEffect(() => { tell(); }, [props.accept, props.closed, props.thrown, props.manual, fresh, restart, seen, light, state]);
 
   useEffect(() => {
     if (!link) return;
@@ -325,7 +358,7 @@ function RemoteReferee(props: Props) {
   }, []);
 
   return (
-    <RefView view={view} accept={props.accept} link={LINK_TEXT[state]} onFresh={() => setFresh(fresh + 1)} onRestart={() => setRestart(restart + 1)}
+    <RefView view={view} accept={props.accept} link={LINK_TEXT[state]} onFresh={() => setFresh(fresh + 1)} onRestart={() => setRestart(restart + 1)} lit={light} onLight={() => { saveLight(!light); setLight(!light); }}
       picture={<img ref={image} alt="Bild der Kamera" />}>
       {props.children}
     </RefView>
