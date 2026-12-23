@@ -28,3 +28,12 @@ export function pair(code: string | null) {
   put('dart.link.camera', code);
   return cameraLink();
 }
+
+/** Wie oft die Kamera in der letzten Stunde gestartet wurde. Viele Starts: Der Browser hat die Seite neu geladen. */
+export function countStart(): number {
+  let old: number[] = [];
+  try { const v = JSON.parse(get('dart.link.starts') ?? '[]'); if (Array.isArray(v)) old = v; } catch { /* unlesbar: von vorn zählen */ }
+  const now = Date.now(), all = [...old.filter((t) => now - t < 3600000), now].slice(-50);
+  put('dart.link.starts', JSON.stringify(all));
+  return all.length;
+}

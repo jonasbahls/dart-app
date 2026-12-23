@@ -6,7 +6,7 @@ import { hasTorch, openCamera, setTorch, stopCamera } from '../services/camera';
 import { Eye } from '../services/eye';
 import { Happened, Light, LinkState, NO_VIEW, View } from '../services/link';
 import { cameraLink, pairedCode } from '../services/remote';
-import { loadCalibration, loadLearned, loadLight, saveLight } from '../services/storage';
+import { loadCalibration, loadLearned } from '../services/storage';
 import { apply, Pt } from '../vision/homography';
 import { Motion, Settle } from '../vision/motion';
 import type { Detected } from '../vision/tracker';
@@ -53,6 +53,8 @@ interface HostProps {
   light?: boolean;
   onView?: (v: View) => void;
   /** Wird laufend mit Video und Ausschnitt aufgerufen. */
+  /** Dauer einer Auswertung in ms. */
+  onTime?: (ms: number) => void;
   onFrame?: (v: HTMLVideoElement, box: { x: number; y: number; s: number }, moving: boolean) => void;
   accepting?: string;
 }
@@ -100,7 +102,7 @@ export function LocalReferee(props: Props & HostProps) {
 
   // Taschenlampe
   const camera = useRef<MediaStream | null>(null);
-  const [own, setOwn] = useState(loadLight);
+  const [own, setOwn] = useState(false); // startet immer aus, damit sie nicht unbemerkt das Gerät aufheizt
   const wish = props.light ?? own, wished = useRef(wish), shining = useRef(false); wished.current = wish;
   const [light, setLight] = useState<Light | undefined>(undefined);
   const settle = useRef(new Settle()), relit = useRef(false);
@@ -188,8 +190,10 @@ export function LocalReferee(props: Props & HostProps) {
       absorb.current = false; if (lit) relit.current = false;
       const p = now.current;
       looking.current = true;
+      const begun = performance.now();
       const seen = await e.look({ data, width, height }, manual || (p.accept && !waiting.current), manual, !!p.shots, lit);
       looking.current = false;
+      now.current.onTime?.(performance.now() - begun);
       if (!alive || started !== era.current) return;
       if (lit && (seen.look.kind === 'blocked' || seen.look.kind === 'lost')) relit.current = true;
       const { look: l } = seen, silent = quiet.current;
@@ -274,17 +278,17 @@ export function LocalReferee(props: Props & HostProps) {
     </div>
   );
   return (
-    <RefView view={{ status, error, stuck, more, spots, light }} onLight={props.light === undefined ? () => { saveLight(!own); setOwn(!own); } : undefined} lit={wish} accept={props.accept} idle={props.accepting} onFresh={fresh} onRestart={again} onSetup={props.onSetup}
+    <RefView view={{ status, error, stuck, more, spots, light }} onLight={props.light === undefined ? () => setOwn(!own) : undefined} lit={wish} accept={props.accept} idle={props.accepting} onFresh={fresh} onRestart={again} onSetup={props.onSetup}
       picture={<><video ref={video} playsInline muted autoPlay aria-hidden="true" /><canvas ref={view} width={VIEW} height={VIEW} role="img" aria-label="Kamerabild der Scheibe" /></>}>
       {props.children}
     </RefView>
   );
 }
 
-function RefView({ view: v, accept, idle, picture, link, onFresh, onRestart, onSetup, onLight, lit, children }: {
+function RefView({ view: v, accept, idle, picture, link, onFresh, onRestart, onSetup, onLight, lit, onUse, children }: {
   view: View; accept: boolean; idle?: string; picture: ComponentChildren; link?: string;
   onFresh: () => void; onRestart: () => void; onSetup?: () => void; children?: ComponentChildren;
-  onLight?: () => void; lit?: boolean;
+  onLight?: () => void; lit?: boolean; onUse?: () => void;
 }) {
   const text: Record<Status, string> = {
     start: 'Kamera startet …', load: 'Bilderkennung wird geladen …', light: 'Licht stellt sich ein, kurz warten …', empty: 'Scheibe frei lassen, ohne Pfeile',
@@ -302,6 +306,7 @@ function RefView({ view: v, accept, idle, picture, link, onFresh, onRestart, onS
       <div class="ref-side">
         <p class={`ref-state ${bad ? 'bad' : idle ? '' : v.status}`} role="status">{bad || idle || text[v.status as Status]}</p>
         {v.more && !bad && <p class="hint">Vielleicht steckt noch ein zweiter Pfeil. Prüfe die Anzahl.</p>}
+        {onUse && <button onClick={onUse}>Kamera hier verwenden</button>}
         {children}
         {!idle && !bad && (v.status === 'pull' || (v.stuck && v.status === 'blocked')) && <button onClick={onFresh}>Scheibe ist leer</button>}
         {onLight && !bad && v.light && (
@@ -322,6 +327,7 @@ function RefView({ view: v, accept, idle, picture, link, onFresh, onRestart, onS
 const LINK_TEXT: Record<LinkState, string> = {
   open: '', connecting: 'Verbindung zur Kamera wird aufgebaut …', waiting: 'Verbindung zur Kamera wird aufgebaut …',
   missing: 'Kamera-Gerät nicht gefunden. Ist die App dort offen?', offline: 'Keine Internetverbindung zum Verbinden.',
+  taken: 'Die Kamera wird gerade von einem anderen Gerät oder Fenster benutzt.',
 };
 
 /** Zeigt und steuert die Kamera des gekoppelten Geräts. */
@@ -332,7 +338,7 @@ function RemoteReferee(props: Props) {
   const [state, setState] = useState<LinkState>('connecting');
   const [view, setView] = useState<View>(NO_VIEW);
   const [seen, setSeen] = useState('');
-  const [light, setLight] = useState(loadLight);
+  const [light, setLight] = useState(false);
   const [fresh, setFresh] = useState(0), [restart, setRestart] = useState(0);
   const image = useRef<HTMLImageElement>(null) as Ref<HTMLImageElement> & { current: HTMLImageElement | null };
   const last = useRef('');
@@ -363,7 +369,7 @@ function RemoteReferee(props: Props) {
   }, []);
 
   return (
-    <RefView view={view} accept={props.accept} link={LINK_TEXT[state]} onFresh={() => setFresh(fresh + 1)} onRestart={() => setRestart(restart + 1)} lit={light} onLight={() => { saveLight(!light); setLight(!light); }}
+    <RefView view={view} accept={props.accept} link={LINK_TEXT[state]} onFresh={() => setFresh(fresh + 1)} onRestart={() => setRestart(restart + 1)} lit={light} onLight={() => setLight(!light)} onUse={state === 'taken' ? () => link?.resume() : undefined}
       picture={<img ref={image} alt="Bild der Kamera" />}>
       {props.children}
     </RefView>

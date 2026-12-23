@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { newId } from '../core/game';
 import { cleanCode, CODE_LENGTH, Happened, Link, LinkState, NO_VIEW, showCode, View, Want } from '../services/link';
-import { cameraLink, hostCode, openHost, pair, pairedCode, renewHostCode, setHost } from '../services/remote';
+import { cameraLink, countStart, hostCode, openHost, pair, pairedCode, renewHostCode, setHost } from '../services/remote';
 import { keepAwake } from '../services/wakelock';
 import { LocalReferee } from './Referee';
 
@@ -17,6 +17,7 @@ export function PairScreen({ onBack, onHost, onPaired }: { onBack: () => void; o
     connecting: 'Verbindung wird aufgebaut …', waiting: 'Verbindung wird aufgebaut …',
     missing: 'Das Kamera-Gerät ist nicht zu finden. Prüfe den Code und ob die App dort als Kamera offen ist.',
     offline: 'Der Vermittlungsdienst ist nicht erreichbar. Prüfe die Internetverbindung.',
+    taken: 'Die Kamera wird gerade von einem anderen Gerät oder Fenster benutzt.',
   };
   return (
     <main class="page">
@@ -25,6 +26,7 @@ export function PairScreen({ onBack, onHost, onPaired }: { onBack: () => void; o
         <section class="cam-intro">
           <p>Gekoppelt mit der Kamera <b>{showCode(paired)}</b></p>
           <p class={`cam-text${state === 'missing' || state === 'offline' ? ' warn' : ''}`} role="status">{text[state]}</p>
+          {state === 'taken' && <button class="primary" onClick={() => cameraLink()?.resume()}>Kamera hier verwenden</button>}
           <button onClick={() => { pair(null); setPaired(null); setCode(''); }}>Trennen</button>
           <p class="hint">Die Geräte merken sich das. Beim nächsten Mal reicht es, die App auf beiden zu öffnen.</p>
         </section>
@@ -97,6 +99,20 @@ export function HostScreen({ onBack, onCamera }: { onBack: () => void; onCamera:
   }, [state === 'open']);
   const lit = !!want.light && want.mount !== '' && !lost;
 
+  // Kurzer Bericht, damit sich Störungen später erklären lassen.
+  const [summary, setSummary] = useState('');
+  const times = useRef<number[]>([]), [starts] = useState(countStart);
+  useEffect(() => {
+    const t = setInterval(() => {
+      const l = link.current?.lost, ms = [...times.current].sort((a, b) => a - b)[times.current.length >> 1];
+      const clock = (at: number) => new Date(at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+      setSummary([`In der letzten Stunde ${starts}-mal gestartet`,
+        l?.count ? `${l.count} Unterbrechung${l.count > 1 ? 'en' : ''}, zuletzt ${clock(l.at)} (${l.why})` : 'keine Unterbrechung',
+        ms ? `Auswertung ${(ms / 1000).toFixed(1).replace('.', ',')} s` : ''].filter(Boolean).join(' · '));
+    }, 2000);
+    return () => clearInterval(t);
+  }, []);
+
   const active = state === 'open' && want.mount !== '';
   return (
     <main class="page host">
@@ -112,9 +128,10 @@ export function HostScreen({ onBack, onCamera }: { onBack: () => void; onCamera:
         accepting={active ? undefined : state === 'open' ? 'Starte am anderen Gerät ein Spiel' : 'Noch nicht verbunden'}
         hold={() => !open.current || !wanted.current.mount || pending.current !== null}
         onDarts={(darts) => report({ kind: 'darts', darts })} onCleared={() => report({ kind: 'cleared' })}
-        onView={(v) => { view.current = v; link.current?.send({ t: 'view', view: v }); }} onFrame={frame} />
+        onView={(v) => { view.current = v; link.current?.send({ t: 'view', view: v }); }} onFrame={frame} onTime={(ms) => { times.current = [...times.current, ms].slice(-15); }} />
       <footer>
         {state !== 'open' && <p class="hint">Am anderen Gerät: App öffnen, „Zweites Gerät“ wählen und den Code eingeben. Beide sollten im selben WLAN sein.</p>}
+        {summary && <p class="hint">{summary}</p>}
         <p class="hint">Lass die App hier offen und das Gerät am Ladekabel. Bedienen kannst du alles am anderen Gerät.</p>
         <div class="row">
           <button onClick={onCamera}>Kamera einrichten</button>

@@ -73,10 +73,6 @@ export const loadCalibration = (): Calibration | null => {
 };
 export const saveCalibration = (c: Calibration) => write('dart.calibration', c);
 
-/** Taschenlampe der Kamera beim Spielen. */
-export const loadLight = (): boolean => read<boolean>('dart.light') === true;
-export const saveLight = (on: boolean) => write('dart.light', on);
-
 /** Aus Testwürfen gelernter Ausgleich der Kamera. */
 export const loadLearned = (): Learned | null => {
   const l = read<Learned>('dart.learned');

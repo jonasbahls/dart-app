@@ -28,10 +28,10 @@ export interface Want {
 }
 export type Happened = { id: string; mount: string } & ({ kind: 'darts'; darts: Dart[] } | { kind: 'cleared' });
 export type Message =
-  | { t: 'ping' } | { t: 'want'; want: Want } | { t: 'view'; view: View }
+  | { t: 'ping' } | { t: 'taken' } | { t: 'want'; want: Want } | { t: 'view'; view: View }
   | { t: 'event'; event: Happened } | { t: 'picture'; jpeg: string };
 
-export type LinkState = 'connecting' | 'waiting' | 'open' | 'offline' | 'missing';
+export type LinkState = 'connecting' | 'waiting' | 'open' | 'offline' | 'missing' | 'taken';
 
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // ohne 0/O und 1/I
 export const CODE_LENGTH = 8;
@@ -49,6 +49,10 @@ export class Link {
   private conn: DataConnection | null = null;
   private heard = 0; private tried = 0; private born = 0; private misses = 0;
   private closed = false;
+  /** Eine andere Anzeige hat die Kamera übernommen: nicht von selbst zurückholen, sonst werfen sich beide ständig hinaus. */
+  private paused = false;
+  /** Warum die Verbindung zuletzt abriss. */
+  lost = { count: 0, at: 0, why: '' };
   private timer: ReturnType<typeof setInterval>;
   private listeners = new Set<(m: Message) => void>();
   private watchers = new Set<(s: LinkState) => void>();
@@ -58,7 +62,10 @@ export class Link {
     document.addEventListener('visibilitychange', this.wake);
     this.tick();
   }
-  private wake = () => { if (!document.hidden) this.tick(); };
+  private wake = () => { if (!document.hidden) this.resume(); };
+  /** Kamera (wieder) mit dieser Anzeige benutzen. */
+  resume() { if (this.paused) { this.paused = false; this.set('waiting'); } this.tick(); }
+  private broke(why: string) { this.lost = { count: this.lost.count + 1, at: Date.now(), why }; }
 
   onMessage(f: (m: Message) => void) { this.listeners.add(f); return () => { this.listeners.delete(f); }; }
   onState(f: (s: LinkState) => void) { this.watchers.add(f); f(this.state); return () => { this.watchers.delete(f); }; }
@@ -110,16 +117,18 @@ export class Link {
       if (this.closed) return;
       if (this.conn !== c && this.role === 'screen') return c.close();
       this.conn = c; this.heard = Date.now(); this.misses = 0;
-      if (old && old !== c) old.close();
+      // Erst Bescheid geben, dann schließen.
+      if (old && old !== c) { if (this.role === 'host' && old.open) { try { void old.send({ t: 'taken' }); } catch { /* war schon weg */ } setTimeout(() => old.close(), 500); } else old.close(); }
       this.send({ t: 'ping' }); this.set('open');
     });
     c.on('data', (d) => {
       if (this.conn !== c) return;
       this.heard = Date.now();
       const m = d as Message;
+      if (m?.t === 'taken') { this.paused = true; this.conn = null; c.close(); this.set('taken'); return; }
       if (m?.t && m.t !== 'ping') this.listeners.forEach((f) => f(m));
     });
-    const gone = () => { if (this.conn === c) { this.conn = null; if (!this.closed) this.set('waiting'); } };
+    const gone = () => { if (this.conn === c) { if (this.state === 'open') this.broke('Leitung getrennt'); this.conn = null; if (!this.closed) this.set('waiting'); } };
     c.on('close', gone); c.on('error', gone);
   }
 
@@ -127,7 +136,7 @@ export class Link {
     if (this.closed) return;
     const now = Date.now(), p = this.peer;
     if (this.conn?.open) {
-      if (now - this.heard > SILENT) { const c = this.conn; this.conn = null; c.close(); this.set('waiting'); }
+      if (now - this.heard > SILENT) { this.broke('keine Antwort'); const c = this.conn; this.conn = null; c.close(); this.set('waiting'); }
       else this.send({ t: 'ping' });
     }
     if (!p || p.destroyed) { if (now - this.born > (this.born ? 3000 : 0)) void this.create(); return; }
@@ -136,7 +145,7 @@ export class Link {
     if (!p.open) { if (!this.conn?.open && now - this.born > PATIENCE) { this.set('offline'); void this.create(); } return; }
     // Der Vermittler kennt die Kamera wiederholt nicht: vielleicht ist die eigene Anmeldung veraltet.
     if (this.misses >= 3) { void this.create(); return; }
-    if (this.role === 'screen' && (!this.conn || (!this.conn.open && now - this.tried > PATIENCE))) {
+    if (this.role === 'screen' && !this.paused && (!this.conn || (!this.conn.open && now - this.tried > PATIENCE))) {
       this.conn?.close();
       this.adopt(p.connect(`dartzaehler-${this.code}`, { reliable: true }));
     }
