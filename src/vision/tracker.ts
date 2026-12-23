@@ -1,7 +1,8 @@
+import { sameField } from '../core/board';
 import { follow, Frame, rectify } from './calibration';
 import { Blob, blobs, Change, CV, difference, findDart, Found, Guess, guesses, Img, RADIUS, SCALE, SIZE, STRONG } from './detect';
 import { apply, invert, Mat } from './homography';
-import { Fix, Learned, NONE, samePlace, shift, SURE } from './learn';
+import { Fix, Learned, NONE, samePlace, shift, STRICT, SURE } from './learn';
 import { cameraPose, Pose } from './pose';
 
 export interface Detected { found: Found; guesses: Guess[]; sure: boolean }
@@ -34,6 +35,8 @@ export const judge = (raw: Found, fix: Fix = NONE): Detected => {
   return { found, guesses: g, sure: g[0].p >= SURE };
 };
 
+const stricter = (d: Detected): Detected => ({ ...d, sure: d.sure && d.guesses[0].p >= STRICT });
+
 /** Entfernt einen gefundenen Pfeil samt Flight aus der Änderung, um nach einem zweiten zu suchen. */
 function without(change: Change, f: Found): Change {
   const map = change.map.slice();
@@ -59,8 +62,8 @@ export function findDarts(cv: CV, before: Img, after: Img, pose: Pose, max = 3, 
     // Neben der Scheibe steckt kein Pfeil.
     if (!found || Math.hypot(found.tip.x, found.tip.y) > 235 || (darts.length && Math.hypot(found.tip.x, found.tip.y) > 175)) break;
     const d = judge(found, fix);
-    // Zwei Pfeile auf einmal sind schwerer zu trennen: den zweiten immer bestätigen lassen.
-    darts.push(darts.length ? { ...d, sure: false } : d);
+    // Zwei Pfeile auf einmal sind schwerer zu trennen.
+    darts.push(darts.length ? stricter(d) : d);
     change = without(change, found);
     parts = blobs(cv, change.map);
   }
@@ -147,6 +150,15 @@ export class Tracker {
 
   private free(m: Img) { if (m !== this.empty && m !== this.ref && m !== this.last?.before && m !== this.last?.after && !m.isDeleted()) m.delete(); }
 
+  /** Zweite Messung mit umgekehrtem Lichtausgleich. Nur was beide Male gleich ist, gilt als sicher. */
+  private twice(darts: Detected[], now: Img, pose: Pose): Detected[] {
+    if (!darts.some((d) => d.sure)) return darts;
+    const lit = relight(this.cv, now, this.ref!), again = findDarts(this.cv, this.ref!, lit, pose, 3, this.learned).darts;
+    lit.delete();
+    return darts.map((d) => ({ ...d, sure: d.sure && again.some((o) => sameField(o.guesses[0].field, d.guesses[0].field)
+      && Math.hypot(o.found.tip.x - d.found.tip.x, o.found.tip.y - d.found.tip.y) < 6) }));
+  }
+
   /**
    * Prüft jeden gemerkten Pfeil einzeln: Sieht seine Stelle wieder aus wie die leere Scheibe?
    * Was sonst im Bild passiert (Schatten, schon der nächste Pfeil), stört dabei nicht.
@@ -225,7 +237,9 @@ export class Tracker {
     if (strong > HUGE) { drop(); return { kind: 'blocked' }; }
     // Ist die Scheibe beim Ziehen verrutscht, bleiben kleine Reste: Nur Deutliches ist ein Pfeil.
     const faint = this.odd >= 0 && this.jolt && parts[0].solid < CLEAR;
-    const { darts, more } = faint ? { darts: [], more: false } : findDarts(cv, ref, now, pose, 3, this.learned);
+    const { darts: seen, more } = faint ? { darts: [], more: false } : findDarts(cv, ref, now, pose, 3, this.learned);
+    // Verrutschte Scheibe: immer nachfragen. Wechselnder Schatten: nur, wenn es nicht ganz klar ist.
+    const darts = this.odd >= 0 && this.jolt ? seen.map((d) => ({ ...d, sure: false })) : ref !== this.ref ? this.twice(seen.map(stricter), now, pose) : seen;
     // Direkt nach dem Ziehen bleibt manchmal ein Rest, z. B. weil die Scheibe verrutscht ist: neues leeres Bild.
     if (!darts.length && !absorb && this.odd >= 0 && ++this.odd >= 2) {
       if (ref !== this.ref) ref.delete();
@@ -236,8 +250,6 @@ export class Tracker {
     this.spots.push(spotOf(change, parts));
     // Von Hand eingetragen, aber für die Kamera nicht als Pfeil zu erkennen: trotzdem merken.
     if (!darts.length) { this.odd = -1; this.count++; this.keep(now, this.empty); this.free(ref); return { kind: 'same' }; }
-    // Bei wechselndem Schatten ist die Spitze schlechter zu erkennen: lieber nachfragen.
-    if (ref !== this.ref || (this.odd >= 0 && this.jolt)) for (const d of darts) d.sure = false;
     this.odd = -1;
     this.count += darts.length;
     this.keep(now, this.empty, { before: ref, after: now, pose });

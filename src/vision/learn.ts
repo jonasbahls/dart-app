@@ -21,6 +21,8 @@ export interface Score { right: number; asked: number; wrong: number; n: number 
 export const NONE: Fix = { along: 0, across: 0, spread: 1 };
 /** Ab dieser Wahrscheinlichkeit wird nicht nachgefragt. */
 export const SURE = 0.9;
+/** Strenger, wenn das Bild schwieriger ist: Licht verändert oder zwei Pfeile auf einmal. */
+export const STRICT = 0.95;
 export const MIN_SAMPLES = 30;
 const FLOOR = 0.01; // einzelne grobe Fehler sollen nicht alles bestimmen
 
