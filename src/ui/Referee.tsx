@@ -8,12 +8,12 @@ import { Happened, Light, LinkState, NO_VIEW, View } from '../services/link';
 import { cameraLink, pairedCode } from '../services/remote';
 import { loadCalibration, loadLearned, loadLight, saveLight } from '../services/storage';
 import { apply, Pt } from '../vision/homography';
-import { Motion } from '../vision/motion';
+import { Motion, Settle } from '../vision/motion';
 import type { Detected } from '../vision/tracker';
 import type { Shot } from '../vision/worker';
 
 const VIEW = 240; // Kantenlänge der Vorschau in Pixeln
-export type Status = 'start' | 'load' | 'empty' | 'ready' | 'pull' | 'blocked' | 'lost';
+export type Status = 'start' | 'load' | 'light' | 'empty' | 'ready' | 'pull' | 'blocked' | 'lost';
 
 export const toDart = (d: Detected): Dart => ({
   ...d.guesses[0].field, x: Math.round(d.found.tip.x * 10) / 10, y: Math.round(d.found.tip.y * 10) / 10, source: 'camera',
@@ -103,6 +103,7 @@ export function LocalReferee(props: Props & HostProps) {
   const [own, setOwn] = useState(loadLight);
   const wish = props.light ?? own, wished = useRef(wish), shining = useRef(false); wished.current = wish;
   const [light, setLight] = useState<Light | undefined>(undefined);
+  const settle = useRef(new Settle()), relit = useRef(false);
   const shine = async () => {
     const s = camera.current, on = wished.current;
     if (!s) return;
@@ -110,12 +111,14 @@ export function LocalReferee(props: Props & HostProps) {
     if (has === false) return setLight(undefined);
     if (on === shining.current) return setLight(on ? (has ? 'on' : 'maybe') : 'off');
     shining.current = on;
-    try { await setTorch(s, on); } catch { if (camera.current === s) { shining.current = false; setLight(on ? 'fail' : 'off'); } return; }
+    // Solange sich das Licht ändert, sieht die Erkennung sonst Pfeile, wo keine sind.
+    settle.current.start(Date.now() + 3000); relit.current = true; // höchstens so lange auf die Lampe warten
+    let ok = true;
+    try { await setTorch(s, on); } catch { ok = false; }
+    if (camera.current === s) settle.current.start(Date.now());
+    if (!ok) { if (camera.current === s) { shining.current = false; setLight(on ? 'fail' : 'off'); } return; }
     if (camera.current !== s) return;
     setLight(on ? (has ? 'on' : 'maybe') : 'off');
-    // Neues Licht: Die leere Scheibe neu merken, sobald sich die Helligkeit eingestellt hat.
-    dirty.current = true;
-    if (!count.current) setTimeout(() => { if (camera.current === s && !count.current && !now.current.thrown) forget(); }, 900);
   };
   useEffect(() => { void shine(); }, [wish]);
 
@@ -166,7 +169,7 @@ export function LocalReferee(props: Props & HostProps) {
       v.srcObject = stream;
       try { await v.play(); } catch { /* startet, sobald das Bild da ist */ }
       if (!alive) return;
-      camera.current = stream; shining.current = false; void shine();
+      camera.current = stream; shining.current = false; settle.current.stop(); void shine();
       setStatus('load');
       try { await e.ready; } catch { return fail('Die Bilderkennung konnte nicht geladen werden. Beim ersten Mal ist eine Internetverbindung nötig.'); }
       if (alive) { loaded = true; setStatus(waiting.current ? 'pull' : count.current ? 'ready' : 'empty'); busy = false; }
@@ -181,13 +184,14 @@ export function LocalReferee(props: Props & HostProps) {
       const g = full.getContext('2d', { willReadFrequently: true })!;
       g.drawImage(v, 0, 0);
       const { data, width, height } = g.getImageData(0, 0, full.width, full.height);
-      const manual = absorb.current, started = era.current;
-      absorb.current = false;
+      const manual = absorb.current, lit = relit.current && !manual, started = era.current;
+      absorb.current = false; if (lit) relit.current = false;
       const p = now.current;
       looking.current = true;
-      const seen = await e.look({ data, width, height }, manual || (p.accept && !waiting.current), manual, !!p.shots);
+      const seen = await e.look({ data, width, height }, manual || (p.accept && !waiting.current), manual, !!p.shots, lit);
       looking.current = false;
       if (!alive || started !== era.current) return;
+      if (lit && (seen.look.kind === 'blocked' || seen.look.kind === 'lost')) relit.current = true;
       const { look: l } = seen, silent = quiet.current;
       count.current = seen.count; quiet.current = false;
       if (manual) {
@@ -215,8 +219,9 @@ export function LocalReferee(props: Props & HostProps) {
       if (!v?.videoWidth || !c || document.hidden) return;
       const g = c.getContext('2d', { willReadFrequently: true })!;
       g.drawImage(v, box.x, box.y, box.s, box.s, 0, 0, VIEW, VIEW);
-      const moving = motion.push(g.getImageData(0, 0, VIEW, VIEW).data);
+      const small = g.getImageData(0, 0, VIEW, VIEW).data, moving = motion.push(small);
       now.current.onFrame?.(v, box, moving);
+      if (settle.current.wait(small, Date.now())) { still = 0; dirty.current = true; if (!busy) setStatus('light'); return; }
       if (moving) { still = 0; dirty.current = true; return; }
       // Erst auswerten, wenn das Bild einen Moment ruhig ist; sonst alle paar Sekunden nachsehen.
       if (++still < 4 || busy || now.current.hold?.() || (!dirty.current && Date.now() - lastLook < 2500)) return;
@@ -282,7 +287,7 @@ function RefView({ view: v, accept, idle, picture, link, onFresh, onRestart, onS
   onLight?: () => void; lit?: boolean;
 }) {
   const text: Record<Status, string> = {
-    start: 'Kamera startet …', load: 'Bilderkennung wird geladen …', empty: 'Scheibe frei lassen, ohne Pfeile',
+    start: 'Kamera startet …', load: 'Bilderkennung wird geladen …', light: 'Licht stellt sich ein, kurz warten …', empty: 'Scheibe frei lassen, ohne Pfeile',
     ready: accept ? 'Bereit, wirf!' : 'Bereit', pull: 'Pfeile ziehen',
     blocked: v.stuck && accept ? 'Nicht erkannt. Steckt ein Pfeil? Dann von Hand eintragen.' : 'Etwas verdeckt die Scheibe',
     lost: 'Die Scheibe ist nicht an der gespeicherten Stelle.',

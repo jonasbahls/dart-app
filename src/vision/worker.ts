@@ -10,7 +10,7 @@ import { Detected, findDarts, Look, toImg, Tracker } from './tracker';
 export interface Shot { before: Blob; after: Blob; pose: Pose }
 export type Ask =
   | { type: 'init'; url: string; toImage: Mat | null; learned: Learned | null }
-  | { type: 'look'; frame: Frame; accept: boolean; absorb: boolean; shot: boolean }
+  | { type: 'look'; frame: Frame; accept: boolean; absorb: boolean; shot: boolean; relit: boolean }
   | { type: 'reset' }
   | { type: 'recheck'; shot: Shot; raw: boolean };
 export interface Seen { look: Look; count: number; shot?: Shot }
@@ -48,7 +48,7 @@ async function answer(q: Ask): Promise<unknown> {
     a.delete(); b.delete();
     return darts[0] ?? null satisfies Detected | null;
   }
-  const look = tracker!.look(q.frame, q.accept, q.absorb), seen: Seen = { look, count: tracker!.count };
+  const look = q.relit ? tracker!.relit(q.frame) : tracker!.look(q.frame, q.accept, q.absorb), seen: Seen = { look, count: tracker!.count };
   const last = tracker!.last;
   if (q.shot && look.kind === 'darts' && last) seen.shot = { before: await toBlob(last.before), after: await toBlob(last.after), pose: last.pose };
   return seen;

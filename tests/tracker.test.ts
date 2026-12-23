@@ -5,7 +5,7 @@ import { fieldAt, label, SECTORS } from '../src/core/board';
 import { addDarts, findDoubt, newGame, replay } from '../src/core/game';
 import type { Frame } from '../src/vision/calibration';
 import { apply, invert, Mat, Pt } from '../src/vision/homography';
-import { Motion } from '../src/vision/motion';
+import { Motion, Settle } from '../src/vision/motion';
 import { cameraPose, lifted, Pose } from '../src/vision/pose';
 import { Look, Tracker } from '../src/vision/tracker';
 import { seeded } from './sim';
@@ -78,6 +78,21 @@ describe('Pfeilerkennung', () => {
     expect(t.look(picture([], { seed: 8 }), false).kind).toBe('cleared');
     expect(t.count).toBe(0);
   }, 30000);
+  it('meldet nach dem Schalten der Lampe keine Pfeile und merkt danach das Ziehen', () => {
+    const t = new Tracker(cv, truth), a = { x: -40, y: -90 }, b = { x: 60, y: 40 };
+    t.look(picture([]));
+    expect(t.relit(picture([], { light: 1.4 })).kind).toBe('ready');
+    expect(t.look(picture([a], { light: 1.4 })).kind).toBe('darts');
+    expect(t.relit(picture([a], { light: 0.8 })).kind).toBe('same');
+    for (let i = 0; i < 2; i++) expect(t.look(picture([a], { light: 0.8, seed: i + 2 })).kind).toBe('same');
+    expect(t.look(picture([a, b], { light: 0.8 })).kind).toBe('darts');
+    expect(t.count).toBe(2);
+    expect(t.look(picture([], { light: 0.8 }), false).kind).toBe('cleared');
+    t.look(picture([a], { light: 0.8 }));
+    expect(t.relit(picture([], { light: 1.4 })).kind).toBe('cleared');
+    expect(t.count).toBe(0);
+  }, 30000);
+
   it('zählt einen von Hand eingetragenen Pfeil nicht noch einmal', () => {
     const t = new Tracker(cv, truth);
     t.look(picture([]));
@@ -120,6 +135,16 @@ describe('Pfeilerkennung', () => {
 });
 
 describe('Bewegung und unsichere Pfeile', () => {
+  it('wartet, bis die Helligkeit nach dem Schalten ruhig ist', () => {
+    const s = new Settle(), at = (v: number) => new Uint8ClampedArray(64).fill(v);
+    expect(s.wait(at(100), 5000)).toBe(false);
+    s.start(5200);
+    let t = 5200;
+    for (; t < 7600; t += 130) expect(s.wait(at(100 + (t - 5200) / 40), t)).toBe(true);
+    let n = 0; while (s.wait(at(160), t)) { t += 130; n++; }
+    expect(n).toBeGreaterThan(3); expect(n).toBeLessThan(10);
+  });
+
   it('unterscheidet Bewegung von Lichtwechsel', () => {
     const m = new Motion(), img = (g: number, blob: boolean) => {
       const d = new Uint8ClampedArray(100 * 100 * 4);

@@ -25,8 +25,8 @@ export class Eye {
     const id = ++this.id;
     return new Promise<T>((ok, fail) => { this.open.set(id, { ok, fail }); this.worker.postMessage({ id, ask }, move); });
   }
-  look(frame: Frame, accept: boolean, absorb: boolean, shot: boolean): Promise<Seen> {
-    return this.ask({ type: 'look', frame, accept, absorb, shot }, [frame.data.buffer]);
+  look(frame: Frame, accept: boolean, absorb: boolean, shot: boolean, relit = false): Promise<Seen> {
+    return this.ask({ type: 'look', frame, accept, absorb, shot, relit }, [frame.data.buffer]);
   }
   reset() { return this.ask<null>({ type: 'reset' }); }
   /** `raw`: ohne gelernten Ausgleich. */

@@ -118,6 +118,13 @@ export function relight(cv: CV, old: Img, now: Img): Img {
   return out;
 }
 
+/** Echte Kopie. `clone()` von OpenCV.js teilt sich den Speicher mit dem Original. */
+function copy(cv: CV, m: Img): Img {
+  const out = new cv.Mat(SIZE, SIZE, cv.CV_8UC3);
+  (out.data as Uint8Array).set(m.data as Uint8Array);
+  return out;
+}
+
 /** Verfolgt eine Scheibe über ruhige Bilder hinweg. */
 export class Tracker {
   /** Zahl der Pfeile, die gerade stecken. */
@@ -184,12 +191,40 @@ export class Tracker {
       return null;
     }
     // Nur ein Teil ist weg: diese Stellen im Vergleichsbild wieder leer machen.
-    const ref = this.ref!.clone(), d = ref.data as Uint8Array, from = this.empty!.data as Uint8Array;
+    const ref = copy(cv, this.ref!), d = ref.data as Uint8Array, from = this.empty!.data as Uint8Array;
     this.spots.forEach((s, k) => { if (state[k] === 'gone') for (const i of s.area) for (let c = i * 3; c < i * 3 + 3; c++) d[c] = from[c]; });
     this.spots = this.spots.filter((_, k) => state[k] !== 'gone');
     this.count = Math.max(1, this.spots.length);
     this.keep(ref, this.empty); now.delete();
     return { kind: 'removed' };
+  }
+
+  /**
+   * Die Lampe wurde gerade geschaltet: Alles sieht anders aus, neue Pfeile gibt es dabei nicht.
+   * Merkt sich die Scheibe in diesem Licht und prüft nur, ob Pfeile gezogen wurden.
+   */
+  relit(frame: Frame): Look {
+    const r = follow(frame, this.toImage);
+    if (!r.ok) return { kind: this.ref ? 'blocked' : 'lost' };
+    this.toImage = r.toImage;
+    const now = toImg(this.cv, rectify(frame, this.toImage, SIZE, RADIUS));
+    const n = now.data as Uint8Array, had = this.count;
+    if (this.ref && this.empty) {
+      const e = this.empty.data as Uint8Array, d = this.ref.data as Uint8Array;
+      this.spots = this.spots.filter((s) => !(unlike(n, e, s.core) < 0.5 * unlike(n, d, s.core)));
+    }
+    this.count = this.spots.length; this.odd = -1; this.jolt = false;
+    let empty = now;
+    if (this.count && this.empty) {
+      // Nur hinter den Pfeilen ist die leere Scheibe geschätzt, sonst gilt das neue Bild.
+      const lit = relight(this.cv, this.empty, now), from = lit.data as Uint8Array;
+      empty = copy(this.cv, now);
+      const to = empty.data as Uint8Array;
+      for (const s of this.spots) for (const i of s.area) for (let c = i * 3; c < i * 3 + 3; c++) to[c] = from[c];
+      lit.delete();
+    }
+    this.keep(now, empty);
+    return { kind: this.count === had ? (had ? 'same' : 'ready') : this.count ? 'removed' : 'cleared' };
   }
 
   /**

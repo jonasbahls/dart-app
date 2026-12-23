@@ -16,3 +16,23 @@ export class Motion {
     return changed > n * 0.0012;
   }
 }
+
+/** Wartet nach dem Schalten der Lampe, bis die Kamera Helligkeit und Farbe fertig angepasst hat. */
+export class Settle {
+  private from = 0;
+  private seen: { at: number; c: number[] }[] = [];
+  start(at: number) { this.from = at; this.seen = []; }
+  stop() { this.from = 0; }
+  /** true, solange noch gewartet werden muss. */
+  wait(rgba: Uint8ClampedArray, at: number): boolean {
+    if (!this.from) return false;
+    if (at < this.from) return true;
+    const c = [0, 0, 0];
+    for (let i = 0; i < rgba.length; i += 16) for (let q = 0; q < 3; q++) c[q] += rgba[i + q];
+    this.seen = [...this.seen.filter((s) => at - s.at < 1000), { at, c }];
+    const calm = at - this.seen[0].at > 700 && this.seen.every((s) => s.c.every((v, q) => Math.abs(v - c[q]) < 0.015 * c[q] + 1));
+    if (at - this.from < 1500 || (!calm && at - this.from < 6000)) return true;
+    this.from = 0;
+    return false;
+  }
+}
